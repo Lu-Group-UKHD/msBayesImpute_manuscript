@@ -1,0 +1,274 @@
+---
+title: "Lung cancer serial dilution experiment as validation dataset"
+author: "Jiaojiao He"
+date: "2025-08-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(reticulate)
+source_python("code/PIMMS.py")
+library(msBayesImpute)
+library(tidyverse)
+library(msImpute)
+library(limma)
+library(SummarizedExperiment)
+```
+
+# 50% as test data
+```{r}
+# import
+load("data/LungCancer_study/lung_cancer_dilution_benchmark.RData")
+X_miss100_raw <- assays(lung_cancer_dilution_benchmark)$frac_100
+X_miss50_raw <- assays(lung_cancer_dilution_benchmark)$frac_50
+
+# remove completely missing proteins and transformation
+X_miss <- X_miss50_raw[rowSums(!is.na(X_miss50_raw)) > 0, ] %>% log2()
+X_ground <- X_miss100_raw[rownames(X_miss), ] %>% log2()
+```
+
+## Imputation by different methods
+```{r impute 50%, eval=FALSE}
+# 1
+res <- runMsBayesImpute(X_miss)
+X_impute.msBayesImpute <- res$data
+
+# 2
+X_impute.PIMMS <- pimmsImpute(as.data.frame(t(X_miss))) %>%
+  t() %>%
+  as.data.frame()
+
+# 3
+X_impute.MOFA2 <- mofaImpute(X_miss, drop_factor_threshold = 0.01)[[1]]
+
+# 4
+X_impute.BPCA <- bpcaImpute(X_miss, nPCs = 5, transpose = TRUE)
+
+# 5: minimum is 2
+X_impute.missForest <- missForest::missForest::missForest(t(X_miss[rowSums(!is.na(X_miss)) > 1, ]))$ximp %>% t()
+
+# 6: minimum is 4
+X_impute.msImpute <- msImpute(y = X_miss[rowSums(!is.na(X_miss)) > 3, ], method = "v2-mnar", group = colData(lung_cancer_dilution_benchmark)$tissueType)
+
+# 7
+X_impute.KNN <- MsCoreUtils::impute_knn(X_miss)
+
+# 8
+X_impute.QRILC <- MsCoreUtils::impute_QRILC(X_miss)
+
+# 9
+X_impute.MinDet <- MsCoreUtils::impute_MinDet(X_miss)
+
+# 10
+X_impute.Mean <- meanImpute(X_miss)
+
+impList_lung50 <- list("msBayesImpute" = X_impute.msBayesImpute,
+                       "PIMMS" = X_impute.PIMMS, 
+                       "MOFA2" = X_impute.MOFA2, 
+                       "BPCA" = X_impute.BPCA,
+                       "missForest" = X_impute.missForest, 
+                       "msImpute" = X_impute.msImpute,
+                       "KNN" = X_impute.KNN, 
+                       "QRILC" = X_impute.QRILC,
+                       "MinDet" = X_impute.MinDet, 
+                       "Mean" = X_impute.Mean, 
+                       "without imputation" = X_miss)
+
+# saveRDS(impList_lung50, "output/impList_lung50.rds")
+```
+
+## VSN transformation
+```{r vsn 50%, eval=FALSE}
+compProts <- rownames(X_miss) %in% rownames(X_miss100_raw)[complete.cases(X_miss100_raw)]
+X_impute.msBayesImpute <- vsn::justvsn(2^as.matrix(X_impute.msBayesImpute[compProts, ]))
+X_impute.PIMMS <- vsn::justvsn(2^as.matrix(X_impute.PIMMS[compProts, ]))
+X_impute.MOFA2 <- vsn::justvsn(2^as.matrix(X_impute.MOFA2[compProts, ]))
+X_impute.BPCA <- vsn::justvsn(2^as.matrix(X_impute.BPCA[compProts, ]))
+X_impute.missForest <- vsn::justvsn(2^as.matrix(X_impute.missForest[rownames(X_impute.missForest) %in% rownames(X_miss)[compProts], ]))
+X_impute.msImpute <- vsn::justvsn(2^as.matrix(X_impute.msImpute[rownames(X_impute.msImpute) %in% rownames(X_miss)[compProts], ]))
+X_impute.KNN <- vsn::justvsn(2^as.matrix(X_impute.KNN[compProts, ]))
+X_impute.QRILC <- vsn::justvsn(2^as.matrix(X_impute.QRILC[compProts, ]))
+X_impute.MinDet <- vsn::justvsn(2^as.matrix(X_impute.MinDet[compProts, ]))
+X_impute.Mean <- vsn::justvsn(2^as.matrix(X_impute.Mean[compProts, ]))
+X_ground <- vsn::justvsn(X_miss100_raw[rownames(X_impute.msBayesImpute), ])
+
+X_test <- vsn::justvsn(X_miss[rownames(X_ground), ])
+dim(X_miss)
+dim(X_impute.msBayesImpute)
+dim(X_impute.missForest)
+dim(X_impute.msImpute)
+dim(X_ground)
+dim(X_test)
+```
+
+
+## Statistics by linear model or proDA using original data
+```{r statistic, fig.height = 3, fig.width = 5, eval=FALSE}
+design <- model.matrix(~group, data.frame(group = colData(lung_cancer_dilution_benchmark)$tissueType, sample = colnames(X_miss)))
+
+
+# the majority of methods
+method_names <- c("msBayesImpute", "PIMMS", "MOFA2", "BPCA", "missForest", "msImpute", "KNN", "QRILC", "MinDet", "Mean")
+stat_list.dilution50 <- lapply(method_names, function(method) {
+  X_impute <- get(paste0("X_impute.", method))
+  fit <- lmFit(X_impute, design)
+  fit2 <- eBayes(fit)
+  stat_test <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+    rownames_to_column("Feature") %>%
+    as_tibble()
+})
+names(stat_list.dilution50) <- method_names
+
+
+# use ground-true data 
+fit <- lmFit(X_ground, design)
+fit2 <- eBayes(fit)
+stat_test.true <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+  rownames_to_column("Feature") %>%
+  as_tibble()
+
+true_id <- stat_test.true[stat_test.true$adj.P.Val <= 0.05, ]$Feature
+
+
+# use proDA method
+fit.proDA <- proDA::proDA(X_test,
+                          design = colData(lung_cancer_dilution_benchmark)$tissueType,
+                          moderate_location = TRUE, 
+                          moderate_variance = TRUE)
+stat_test.proDA <- proDA::test_diff(fit.proDA, `Tumor` - `Normal`, sort_by = "pval") %>%
+  mutate(Feature = name, adj.P.Val = adj_pval, logFC = diff)
+
+
+stat_list.dilution50[["proDA"]] <- stat_test.proDA
+stat_list.dilution50[["true"]] <- stat_test.true
+method_names <- c(method_names, "proDA", "true")
+
+# saveRDS(stat_list.dilution50, "output/stat_list.dilution50.RData")
+```
+
+# 75% as test data
+```{r}
+# remove completely missing proteins and transformation
+X_miss75_raw <- assays(lung_cancer_dilution_benchmark)$frac_75
+X_miss <- X_miss75_raw[rowSums(!is.na(X_miss75_raw)) > 0, ] %>% log2()
+X_ground <- X_miss100_raw[rownames(X_miss), ] %>% log2()
+```
+
+
+## Imputation by different methods
+```{r impute 75%, eval=FALSE}
+# 1
+res <- runMsBayesImpute(X_miss)
+X_impute.msBayesImpute <- res$data
+
+# 2
+X_impute.PIMMS <- pimmsImpute(as.data.frame(t(X_miss))) %>%
+  t() %>%
+  as.data.frame()
+
+# 3
+X_impute.MOFA2 <- mofaImpute(X_miss, drop_factor_threshold = 0.01)[[1]]
+
+# 4
+X_impute.BPCA <- bpcaImpute(X_miss, nPCs = 5, transpose = TRUE)
+
+# 5: minimum is 2
+X_impute.missForest <- missForest::missForest::missForest(t(X_miss[rowSums(!is.na(X_miss)) > 1, ]))$ximp %>% t()
+
+# 6: minimum is 4
+X_impute.msImpute <- msImpute(y = X_miss[rowSums(!is.na(X_miss)) > 3, ], method = "v2-mnar", group = colData(lung_cancer_dilution_benchmark)$tissueType)
+
+# 7
+X_impute.KNN <- MsCoreUtils::impute_knn(X_miss)
+
+# 8
+X_impute.QRILC <- MsCoreUtils::impute_QRILC(X_miss)
+
+# 9
+X_impute.MinDet <- MsCoreUtils::impute_MinDet(X_miss)
+
+# 10
+X_impute.Mean <- meanImpute(X_miss)
+
+impList_lung75 <- list("msBayesImpute" = X_impute.msBayesImpute,
+                       "PIMMS" = X_impute.PIMMS, 
+                       "MOFA2" = X_impute.MOFA2, 
+                       "BPCA" = X_impute.BPCA,
+                       "missForest" = X_impute.missForest, 
+                       "msImpute" = X_impute.msImpute,
+                       "KNN" = X_impute.KNN, 
+                       "QRILC" = X_impute.QRILC,
+                       "MinDet" = X_impute.MinDet, 
+                       "Mean" = X_impute.Mean, 
+                       "without imputation" = X_miss)
+
+# saveRDS(impList_lung75, "output/impList_lung75.rds")
+```
+
+
+## VSN transformation
+```{r vsn 75%, eval=FALSE}
+compProts <- rownames(X_miss) %in% rownames(X_miss100_raw)[complete.cases(X_miss100_raw)]
+X_impute.msBayesImpute <- vsn::justvsn(2^as.matrix(X_impute.msBayesImpute[compProts, ]))
+X_impute.PIMMS <- vsn::justvsn(2^as.matrix(X_impute.PIMMS[compProts, ]))
+X_impute.MOFA2 <- vsn::justvsn(2^as.matrix(X_impute.MOFA2[compProts, ]))
+X_impute.BPCA <- vsn::justvsn(2^as.matrix(X_impute.BPCA[compProts, ]))
+X_impute.missForest <- vsn::justvsn(2^as.matrix(X_impute.missForest[rownames(X_impute.missForest) %in% rownames(X_miss)[compProts], ]))
+X_impute.msImpute <- vsn::justvsn(2^as.matrix(X_impute.msImpute[rownames(X_impute.msImpute) %in% rownames(X_miss)[compProts], ]))
+X_impute.KNN <- vsn::justvsn(2^as.matrix(X_impute.KNN[compProts, ]))
+X_impute.QRILC <- vsn::justvsn(2^as.matrix(X_impute.QRILC[compProts, ]))
+X_impute.MinDet <- vsn::justvsn(2^as.matrix(X_impute.MinDet[compProts, ]))
+X_impute.Mean <- vsn::justvsn(2^as.matrix(X_impute.Mean[compProts, ]))
+X_ground <- vsn::justvsn(X_miss100_raw[rownames(X_impute.msBayesImpute), ])
+
+X_test <- vsn::justvsn(X_miss[rownames(X_ground), ])
+dim(X_miss)
+dim(X_impute.msBayesImpute)
+dim(X_impute.missForest)
+dim(X_impute.msImpute)
+dim(X_ground)
+dim(X_test)
+```
+
+
+## Statistics by linear model or proDA using original data
+```{r, fig.height = 3, fig.width = 5, eval=FALSE}
+design <- model.matrix(~group, data.frame(group = colData(lung_cancer_dilution_benchmark)$tissueType, sample = colnames(X_miss)))
+
+
+# the majority of methods
+method_names <- c("msBayesImpute", "PIMMS", "MOFA2", "BPCA", "missForest", "msImpute", "KNN", "QRILC", "MinDet", "Mean")
+stat_list.dilution75 <- lapply(method_names, function(method) {
+  X_impute <- get(paste0("X_impute.", method))
+  fit <- lmFit(X_impute, design)
+  fit2 <- eBayes(fit)
+  stat_test <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+    rownames_to_column("Feature") %>%
+    as_tibble()
+})
+names(stat_list.dilution75) <- method_names
+
+
+# use ground-true data
+fit <- lmFit(X_ground, design)
+fit2 <- eBayes(fit)
+stat_test.true <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+  rownames_to_column("Feature") %>%
+  as_tibble()
+true_id <- stat_test.true[stat_test.true$adj.P.Val <= 0.05, ]$Feature
+
+# use proDA method
+fit.proDA <- proDA::proDA(X_test,
+                          design = colData(lung_cancer_dilution_benchmark)$tissueType,
+                          moderate_location = TRUE, moderate_variance = TRUE)
+stat_test.proDA <- proDA::test_diff(fit.proDA, `Tumor` - `Normal`, sort_by = "pval") %>%
+  mutate(Feature = name, adj.P.Val = adj_pval, logFC = diff)
+
+stat_list.dilution75[["proDA"]] <- stat_test.proDA
+stat_list.dilution75[["true"]] <- stat_test.true
+method_names <- c(method_names, "proDA", "true")
+
+
+# saveRDS(stat_list.dilution75, "output/stat_list.dilution75.RData")
+```
+

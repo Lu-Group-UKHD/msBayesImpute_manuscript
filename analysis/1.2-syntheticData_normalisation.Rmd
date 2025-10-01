@@ -1,0 +1,248 @@
+---
+title: "Synthetic data under different sample sizes and missing rates"
+author: "Jiaojiao He"
+date: "2025-08-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(reticulate)
+source_python("code/PIMMS.py")
+np <- import("numpy")
+library(msBayesImpute)
+library(tidyverse)
+source("code/helper.R")
+```
+
+Global parameters
+```{r}
+D <- 5000
+K <- 10
+N <- 50
+FEATURE_INTER <- 20
+
+frontier_colors <- ggsci::pal_frontiers()(10)
+METHOD_COLORS <- c("msBayesImpute" = frontier_colors[1],
+  "msImpute" = frontier_colors[2],
+  "missForest" = frontier_colors[3],
+  "PIMMS" = frontier_colors[4],
+  "MOFA2" = frontier_colors[5],
+  "BPCA" = frontier_colors[6],
+  "proDA" = frontier_colors[7],
+  "MinDet" = "#197EC0FF",
+  "KNN" = frontier_colors[8],
+  "QRILC" = frontier_colors[9],
+  "Mean" = frontier_colors[10],
+  "missing data" = "black")
+```
+
+# Normlisation
+## Generating 10%, 30%, 50% missing rates with big variance across samples
+```{r}
+np$random$seed(as.integer(100001))
+# generate complete data
+geneData.big <- genData(n_features = D, n_samples = N, n_factors = K, 
+                        alpha_col = FEATURE_INTER, alpha_row = 5, sd_row = 3)
+
+# generate approximately 50% missing rate and remove completely missing proteins
+simuData_50 <- genProbMiss(geneData.big$data, rho = 25.7, zeta = 2, rho_sd = 2, zeta_sd = 1, model = "perFeature")
+X_miss_50 <- simuData_50$X_miss
+X_miss_50 <- X_miss_50[rowSums(!is.na(X_miss_50)) > 0, ]
+X_ground_50 <- geneData.big$data[rownames(X_miss_50), ]
+missMat_50 <- is.na(X_miss_50)
+sum(missMat_50)/nrow(X_miss_50)/ncol(X_miss_50)
+
+# generate approximately 30% missing rate and remove completely missing proteins
+simuData_30 <- genProbMiss(geneData.big$data, rho = 22.7, zeta = 2, rho_sd = 2, zeta_sd = 1, model = "perFeature")
+X_miss_30 <- simuData_30$X_miss
+X_miss_30 <- X_miss_30[rowSums(!is.na(X_miss_30)) > 0, ]
+X_ground_30 <- geneData.big$data[rownames(X_miss_30), ]
+missMat_30 <- is.na(X_miss_30)
+sum(missMat_30)/nrow(X_miss_30)/ncol(X_miss_30)
+
+# generate approximately 10% missing rate and remove completely missing proteins
+simuData_10 <- genProbMiss(geneData.big$data, rho = 18.5, zeta = 2, rho_sd = 2, zeta_sd = 1, model = "perFeature")
+X_miss_10 <- simuData_10$X_miss
+X_miss_10 <- X_miss_10[rowSums(!is.na(X_miss_10)) > 0, ]
+X_ground_10 <- geneData.big$data[rownames(X_miss_10), ]
+missMat_10 <- is.na(X_miss_10)
+sum(missMat_10)/nrow(X_miss_10)/ncol(X_miss_10)
+```
+
+## Plot: Figure 1F-J
+```{r}
+# 1 impute by msBayesImpute
+res <- runMsBayesImpute(X_miss_30)
+X_impute.msBayesImpute <- res$data
+
+# 2 impute by KNN
+X_impute.KNN  <- MsCoreUtils::impute_knn(as.matrix(X_miss_30), colmax = 0.85)
+
+# 3 impute by MinDet
+X_impute.MinDet <- MsCoreUtils::impute_MinDet(as.matrix(X_miss_30))
+
+
+# without msBayesImpute with missing values
+p1 <- tibble(missMedian = apply(X_miss_30, 2, median, na.rm = TRUE), trueMedian = apply(geneData.big$data, 2, median, na.rm = TRUE)) %>%
+  ggplot(aes(x = trueMedian, y = missMedian)) +
+  geom_point(size = 3) +
+  geom_abline(intercept = 0, slope = 1, color= "red") +
+  theme_bw() +
+  theme(plot.title = element_text(size = 16, hjust = 0.5),
+        axis.title = element_text(size = 16, face = "bold"),
+        axis.text = element_text(size = 16)) +
+  labs(title = "\nWith missing values,\nwithout imputation", 
+       y = "Estimated sample median",
+       x = "True sample median") +
+  ylim(15, 35) +
+  xlim(15, 35)
+
+# without msBayesImpute, removing proteins greater than 50% missing rate
+p2 <- tibble(missMedian = apply(filter(X_miss_30, rowSums(!is.na(X_miss_30))/ncol(X_miss_30) > 0.5), 2, median, na.rm = TRUE), 
+             trueMedian = apply(geneData.big$data, 2, median)) %>%
+  ggplot(aes(x = trueMedian, y = missMedian)) +
+  geom_point(size = 3) +
+  geom_abline(intercept = 0, slope = 1, color= "red") +
+  theme_bw() +
+  theme(plot.title = element_text(size = 16, hjust = 0.5),
+        axis.title = element_text(size = 16, face = "bold"),
+        axis.text = element_text(size = 16)) +
+  labs(title = "Remove proteins with\n>50% missing values,\nwithout imputation", 
+       y = "Estimated sample median",
+       x = "True sample median") +
+  ylim(15, 35) +
+  xlim(15, 35)
+
+# with msBayesImpute
+p3 <- tibble(estimMedian = apply(X_impute.msBayesImpute, 2, median), trueMedian = apply(geneData.big$data, 2, median)) %>%
+  ggplot(aes(x = trueMedian, y = estimMedian)) +
+  geom_point(size = 3) +
+  geom_abline(intercept = 0, slope = 1, color= "red") +
+  theme_bw() +
+  theme(plot.title = element_text(size = 16, hjust = 0.5),
+        axis.title = element_text(size = 16, face = "bold"),
+        axis.text = element_text(size = 16)) +
+  labs(title = "\n\nImputation by msBayesImpute", 
+       y = "Estimated sample median",
+       x = "True sample median") +
+  ylim(15, 35) +
+  xlim(15, 35)
+
+# with KNN
+p4 <- tibble(estimMedian = apply(X_impute.KNN, 2, median), trueMedian = apply(geneData.big$data, 2, median)) %>%
+  ggplot(aes(x = trueMedian, y = estimMedian)) +
+  geom_point(size = 3) +
+  geom_abline(intercept = 0, slope = 1, color= "red") +
+  theme_bw() +
+  theme(plot.title = element_text(size = 16, hjust = 0.5),
+        axis.title = element_text(size = 16, face = "bold"),
+        axis.text = element_text(size = 16)) +
+  labs(title = "\n\nImputation by KNN", 
+       y = "Estimated sample median",
+       x = "True sample median") +
+  ylim(15, 35) +
+  xlim(15, 35)
+
+# with MinDet
+p5 <- tibble(estimMedian = apply(X_impute.MinDet, 2, median), trueMedian = apply(geneData.big$data, 2, median)) %>%
+  ggplot(aes(x = trueMedian, y = estimMedian)) +
+  geom_point(size = 3) +
+  geom_abline(intercept = 0, slope = 1, color= "red") +
+  theme_bw() +
+  theme(plot.title = element_text(size = 16, hjust = 0.5),
+        axis.title = element_text(size = 16, face = "bold"),
+        axis.text = element_text(size = 16)) +
+  labs(title = "\n\nImputation by MinDet", 
+       y = "Estimated sample median",
+       x = "True sample median") +
+  ylim(15, 35) +
+  xlim(15, 35)
+```
+
+## Imputation by msBayesImpute, KNN and MinDet and calculate sample medians
+```{r}
+medianTab <- lapply(seq(10, 50, 20), function(rate){
+  X_miss <- get(paste0("X_miss_", rate)) %>% as.matrix()
+  X_ground <- get(paste0("X_ground_", rate)) %>% as.matrix()
+  # 1 impute by msBayesImpute
+  res <- runMsBayesImpute(X_miss)
+  msbayesimpute_data <- res$data
+
+  # 2 impute by KNN
+  knn_data  <- MsCoreUtils::impute_knn(X_miss, colmax = 0.95)
+  
+  # 3 impute by MinDet
+  mindet_data <- MsCoreUtils::impute_MinDet(X_miss)
+  
+  missing_median <- tibble(calcMedian = apply(X_miss, 2, median, na.rm = TRUE), 
+                           trueMedian = apply(X_ground, 2, median), 
+                           type = "With missing values,\nwithout imputation",
+                           missRate = paste0(rate, "%"))
+  remove_median <- tibble(calcMedian = apply(X_miss[rowSums(!is.na(X_miss))/ncol(X_miss) > 0.5, ], 2, median, na.rm = TRUE), 
+                          trueMedian = apply(X_ground, 2, median), 
+                          type = "Remove proteins with\n>50% missing values,\nwithout imputation", 
+                          missRate = paste0(rate, "%"))
+  msbayesimpute_median <- tibble(calcMedian = apply(msbayesimpute_data, 2, median), 
+                                 trueMedian = apply(X_ground, 2, median), 
+                                 type = "msBayesImpute", 
+                                 missRate = paste0(rate, "%"))
+  knn_median <- tibble(calcMedian = apply(knn_data, 2, median), 
+                                 trueMedian = apply(X_ground, 2, median), 
+                                 type = "KNN", 
+                                 missRate = paste0(rate, "%"))
+  mindet_median <- tibble(calcMedian = apply(mindet_data, 2, median), 
+                                 trueMedian = apply(X_ground, 2, median), 
+                                 type = "MinDet", 
+                                 missRate = paste0(rate, "%"))
+  
+  bind_rows(missing_median, remove_median, msbayesimpute_median, knn_median, mindet_median)
+}) %>% bind_rows()
+
+medianTab$type <- factor(medianTab$type, 
+                         levels = c("msBayesImpute", "KNN", "MinDet",
+                                    "With missing values,\nwithout imputation",
+                                    "Remove proteins with\n>50% missing values,\nwithout imputation"))
+```
+
+## Plot: Figure 1F-K
+```{r, fig.width = 11, fig.height = 7}
+medianErrTab <- medianTab %>% 
+  group_by(missRate, type) %>%
+  summarise(RMSD = round(calcRMSD(calcMedian, trueMedian), 2))
+
+orderMethod <- medianErrTab[medianErrTab$missRate == "50%", ] %>% arrange(desc(RMSD))
+
+p6 <- medianErrTab %>%
+  mutate(type = factor(type, levels = orderMethod$type)) %>%
+  ggplot(aes(x = missRate, y = RMSD, color = type)) +
+  geom_point(size = 2) +
+  geom_line(aes(group = type), size = 1) +
+  guides(color = guide_legend(byrow = TRUE, keyheight = 2)) +
+  theme_classic() +
+  theme(axis.title = element_text(size = 16, face = "bold"),
+        axis.text = element_text(size = 16),
+        legend.text = element_text(size = 12),
+        legend.title = element_text(size = 16),
+        legend.position = "right",
+        # legend.spacing = unit(1, 'cm'),
+        # legend.key.size = unit(1.2, "cm"),
+        # legend.box.margin = margin(-10,-10,-10,-50),
+        plot.title = element_text(size = 16, hjust = 0.5)) +
+  guides() +
+  scale_color_manual(values = c(METHOD_COLORS, 
+                                "With missing values,\nwithout imputation" = "black", 
+                                "Remove proteins with\n>50% missing values,\nwithout imputation" = "#91D1C2B2")) + 
+  ylim(0, 3) +
+  labs(x = "Missing Rate", title = "\nMedian error across \nvarying missing rates")
+
+p7 <- cowplot::get_plot_component(p6, 'guide-box', return_all = TRUE)[[1]][[1]]
+legend_plot <- cowplot::plot_grid(NULL, p7, nrow = 2, rel_heights = c(0.3, 0.7))
+upper_plots <- cowplot::plot_grid(p1, NULL, p2, NULL, 
+                                  p6 + theme(legend.position = "none"), NULL, legend_plot, 
+                                  labels = c("F", "", "G", "", "K", ""), 
+                                  ncol = 7, rel_widths = c(1, 0.1, 1, 0.1, 0.8, 0.02, 0.68))
+bottom_plots <- cowplot::plot_grid(p3, NULL, p4, NULL, p5, NULL, labels = c("H", "", "I", "", "J", ""), 
+                                   ncol = 6, rel_widths = c(1, 0.1, 1, 0.1, 1, 0.5))
+cowplot::plot_grid(upper_plots, bottom_plots, nrow = 2)
+```
+

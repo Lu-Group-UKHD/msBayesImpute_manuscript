@@ -1,0 +1,12 @@
+---
+title: "About"
+output:
+  workflowr::wflow_html:
+    toc: false
+editor_options:
+  chunk_output_type: console
+---
+
+msBayesImpute is a versatile framework for handling missing values in Mass Spectrometry proteomic data based on Pyro (a probabilistic progamming language). msBayesImpute integrates probabilistic dropout models into Bayesian matrix factorization in a data-driven manner. Its advantage is taking into account the mixed patterns of missing at random (MAR) and missing not at random (MNAR).
+
+This benchmark project aims at comparing msBayesImpute to other commonly used tools. The benchmark datasets consist of synthetic data, HeLa cell line based semi-synthetic data and Lung cancer serial dilution experiment data. 

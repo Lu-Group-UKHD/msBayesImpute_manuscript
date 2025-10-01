@@ -1,0 +1,101 @@
+"","Method","Group","Value"
+"1","msBayesImpute","RMSD",0.83
+"2","msBayesImpute","Time (mins)",1.57014770110448
+"3","msBayesImpute","RMSD",0.89
+"4","msBayesImpute","Time (mins)",0.612262252966563
+"5","msBayesImpute","RMSD",0.86
+"6","msBayesImpute","Time (mins)",1.75620898405711
+"7","msBayesImpute","RMSD",0.82
+"8","msBayesImpute","Time (mins)",4.78573746681213
+"9","msBayesImpute","RMSD",0.82
+"10","msBayesImpute","Time (mins)",3.27652506828308
+"11","PIMMS","RMSD",1.15
+"12","PIMMS","Time (mins)",0.182833715279897
+"13","PIMMS","RMSD",1.13
+"14","PIMMS","Time (mins)",0.19127418200175
+"15","PIMMS","RMSD",1.13
+"16","PIMMS","Time (mins)",0.204276279608409
+"17","PIMMS","RMSD",1.14
+"18","PIMMS","Time (mins)",0.197349870204926
+"19","PIMMS","RMSD",1.16
+"20","PIMMS","Time (mins)",0.20609663327535
+"21","missForest","RMSD",1.1
+"22","missForest","Time (mins)",3.1123911301295
+"23","missForest","RMSD",1.1
+"24","missForest","Time (mins)",2.9349286476771
+"25","missForest","RMSD",1.09
+"26","missForest","Time (mins)",2.94020274877548
+"27","missForest","RMSD",1.1
+"28","missForest","Time (mins)",3.03185339768728
+"29","missForest","RMSD",1.1
+"30","missForest","Time (mins)",2.96107866764069
+"31","msImpute","RMSD",1.09
+"32","msImpute","Time (mins)",0.262610618273417
+"33","msImpute","RMSD",1.09
+"34","msImpute","Time (mins)",0.222015166282654
+"35","msImpute","RMSD",1.09
+"36","msImpute","Time (mins)",0.197369583447774
+"37","msImpute","RMSD",1.09
+"38","msImpute","Time (mins)",0.216034603118896
+"39","msImpute","RMSD",1.09
+"40","msImpute","Time (mins)",0.197192549705505
+"41","KNN","RMSD",2.51
+"42","KNN","Time (mins)",0.00149883031845093
+"43","KNN","RMSD",2.51
+"44","KNN","Time (mins)",0.0012954831123352
+"45","KNN","RMSD",2.51
+"46","KNN","Time (mins)",0.00133418242136637
+"47","KNN","RMSD",2.51
+"48","KNN","Time (mins)",0.00129613081614176
+"49","KNN","RMSD",2.51
+"50","KNN","Time (mins)",0.00131225188573202
+"51","QRILC","RMSD",3.58
+"52","QRILC","Time (mins)",0.00186703602472941
+"53","QRILC","RMSD",3.58
+"54","QRILC","Time (mins)",0.00052396853764851
+"55","QRILC","RMSD",3.6
+"56","QRILC","Time (mins)",0.00065666437149047
+"57","QRILC","RMSD",3.58
+"58","QRILC","Time (mins)",0.00063308080037434
+"59","QRILC","RMSD",3.58
+"60","QRILC","Time (mins)",0.0005607008934021
+"61","MinDet","RMSD",2.08
+"62","MinDet","Time (mins)",0.00012016693751017
+"63","MinDet","RMSD",2.08
+"64","MinDet","Time (mins)",0.00013560056686401
+"65","MinDet","RMSD",2.08
+"66","MinDet","Time (mins)",0.00046514670054117
+"67","MinDet","RMSD",2.08
+"68","MinDet","Time (mins)",0.00013393561045328
+"69","MinDet","RMSD",2.08
+"70","MinDet","Time (mins)",0.00011899868647257
+"71","Mean","RMSD",1.35
+"72","Mean","Time (mins)",4.87804412841797e-05
+"73","Mean","RMSD",1.35
+"74","Mean","Time (mins)",0.00011688470840454
+"75","Mean","RMSD",1.35
+"76","Mean","Time (mins)",4.23153241475423e-05
+"77","Mean","RMSD",1.35
+"78","Mean","Time (mins)",4.54982121785482e-05
+"79","Mean","RMSD",1.35
+"80","Mean","Time (mins)",4.74174817403158e-05
+"81","MOFA2","RMSD",1.19
+"82","MOFA2","Time (mins)",0.130368598302205
+"83","MOFA2","RMSD",1.19
+"84","MOFA2","Time (mins)",0.102528285980225
+"85","MOFA2","RMSD",1.19
+"86","MOFA2","Time (mins)",0.116017015775045
+"87","MOFA2","RMSD",1.19
+"88","MOFA2","Time (mins)",0.104703346888224
+"89","MOFA2","RMSD",1.19
+"90","MOFA2","Time (mins)",0.108556151390076
+"91","BPCA","RMSD",1.2
+"92","BPCA","Time (mins)",11.7209729671478
+"93","BPCA","RMSD",1.2
+"94","BPCA","Time (mins)",11.6761392990748
+"95","BPCA","RMSD",1.2
+"96","BPCA","Time (mins)",11.6558490037918
+"97","BPCA","RMSD",1.2
+"98","BPCA","Time (mins)",11.5754761338234
+"99","BPCA","RMSD",1.2
+"100","BPCA","Time (mins)",11.6696315129598

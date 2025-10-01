@@ -1,0 +1,489 @@
+---
+title: "Lung cancer serial dilution experiment as validation dataset"
+author: "Jiaojiao He"
+date: "2025-08-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(reticulate)
+source_python("code/PIMMS.py")
+library(msBayesImpute)
+library(tidyverse)
+library(msImpute)
+library(limma)
+library(SummarizedExperiment)
+source("code/helper.R")
+```
+
+Global colors
+```{r}
+frontier_colors <- ggsci::pal_frontiers()(10)
+METHOD_COLORS <- c("msBayesImpute" = frontier_colors[1],
+  "msImpute" = frontier_colors[2],
+  "missForest" = frontier_colors[3],
+  "BPCA" = frontier_colors[4], 
+  "MOFA2" = frontier_colors[5],
+  "PIMMS" = frontier_colors[6],
+  "proDA" = frontier_colors[7],
+  "MinDet" = "#197EC0FF",
+  "KNN" = frontier_colors[8],
+  "QRILC" = frontier_colors[9],
+  "Mean" = frontier_colors[10],
+  "without imputation" = "black")
+
+# ggsci::pal_frontiers()
+```
+
+# Reconstruction Accuracy
+## 100% vs 50% 
+Preprocessing
+```{r import lung cancer cohort}
+# import
+load("data/LungCancer_study/lung_cancer_dilution_benchmark.RData")
+X_miss50_raw <- assays(lung_cancer_dilution_benchmark)$frac_50
+X_miss100_raw <- assays(lung_cancer_dilution_benchmark)$frac_100
+
+# remove complete missing proteins and samples, log transformation
+X_miss50_df <- log2(X_miss50_raw[rowSums(!is.na(X_miss50_raw)) > 0, colSums(!is.na(X_miss50_raw)) > 0])
+X_miss100_df <- log2(X_miss100_raw[rownames(X_miss50_df), colnames(X_miss50_df)])
+X_miss <- X_miss50_df
+X_ground <- X_miss100_df
+
+missMat_true <- (!is.na(X_ground[rownames(X_miss), ])) & is.na(X_miss)
+missMat_true[rowSums(!is.na(X_miss)) <= 3, ] <- FALSE
+```
+
+Imputation by different methods
+```{r, eval=FALSE}
+rmsd_dilution50 <- lapply(1:5, function(i) {
+  # msBayesImpute
+  start_t <- Sys.time()
+  res <- runMsBayesImpute(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  X_impute.msBayesImpute <- res$data
+  resTab <- tibble(Method = rep("msBayesImpute", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.msBayesImpute[missMat_true]),
+                             consumed_time))
+  
+  
+  # MOFA
+  start_t <- Sys.time()
+  X_impute.MOFA2 <- mofaImpute(X_miss, drop_factor_threshold = 0.01, seed = sample(1:10^6, 1))[[1]]
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("MOFA2", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.MOFA2[missMat_true]), 
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # PIMMS
+  start_t <- Sys.time()
+  X_impute.PIMMS <- pimmsImpute(as.data.frame(t(X_miss))) %>%
+    t() %>%
+    as.data.frame()
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("PIMMS", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.PIMMS[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # BPCA
+  start_t <- Sys.time()
+  X_impute.BPCA <- bpcaImpute(X_miss, nPCs = 5, transpose = TRUE, seed = sample(1:10^6, 1))
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("BPCA", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.BPCA[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # KNN
+  start_t <- Sys.time()
+  X_impute.KNN <- MsCoreUtils::impute_knn(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("KNN", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.KNN[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # QRILC
+  start_t <- Sys.time()
+  X_impute.QRILC <- MsCoreUtils::impute_QRILC(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("QRILC", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.QRILC[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # MinDet
+  start_t <- Sys.time()
+  X_impute.MinDet <- MsCoreUtils::impute_MinDet(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("MinDet", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.MinDet[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # Mean
+  start_t <- Sys.time()
+  X_impute.Mean <- meanImpute(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("Mean", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.Mean[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # missForest
+  X_miss <- X_miss[rowSums(!is.na(X_miss)) > 1, ]
+  X_ground <- X_ground[rownames(X_miss), ]
+  missMat_true <- missMat_true[rownames(X_miss), ]
+  start_t <- Sys.time()
+  X_impute.missForest <- missForest::missForest(t(X_miss))$ximp %>% t()
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("missForest", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.missForest[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # msImpute
+  X_miss <- X_miss[rowSums(!is.na(X_miss)) > 3, ]
+  X_ground <- X_ground[rownames(X_miss), ]
+  missMat_true <- missMat_true[rownames(X_miss), ]
+  start_t <- Sys.time()
+  X_impute.msImpute <- msImpute(y = X_miss, method = "v2-mnar", 
+                                group = colData(lung_cancer_dilution_benchmark)$tissueType)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("msImpute", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.msImpute[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+}) %>% bind_rows()
+
+# write.csv(rmsd_dilution50, "output/rmsd_dilution50.csv")
+```
+
+## 100% vs 75%
+Preprocessing
+```{r}
+# import
+X_miss75_raw <- assays(lung_cancer_dilution_benchmark)$frac_75
+
+# remove complete missing proteins and samples, transformation
+X_miss75_df <- log2(X_miss75_raw[rowSums(!is.na(X_miss75_raw)) > 0, colSums(!is.na(X_miss75_raw)) > 0])
+X_miss100_df <- log2(X_miss100_raw[rownames(X_miss75_df), colnames(X_miss75_df)])
+X_miss <- X_miss75_df
+X_ground <- X_miss100_df
+
+missMat_true <- (!is.na(X_ground[rownames(X_miss), ])) & is.na(X_miss)
+missMat_true[rowSums(!is.na(X_miss)) <= 3, ] <- FALSE
+```
+
+Imputation by different methods
+```{r, eval=FALSE}
+rmsd_dilution75 <- lapply(1:5, function(i) {
+  # msBayesImpute
+  start_t <- Sys.time()
+  res <- runMsBayesImpute(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  X_impute.msBayesImpute <- res$data
+  resTab <- tibble(Method = rep("msBayesImpute", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.msBayesImpute[missMat_true]),
+                             consumed_time))
+  
+  
+  # MOFA
+  start_t <- Sys.time()
+  X_impute.MOFA2 <- mofaImpute(X_miss, drop_factor_threshold = 0.01, seed = sample(1:10^6, 1))[[1]]
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("MOFA2", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.MOFA2[missMat_true]), 
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # PIMMS
+  start_t <- Sys.time()
+  X_impute.PIMMS <- pimmsImpute(as.data.frame(t(X_miss))) %>%
+    t() %>%
+    as.data.frame()
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("PIMMS", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.PIMMS[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # BPCA
+  start_t <- Sys.time()
+  X_impute.BPCA <- bpcaImpute(X_miss, nPCs = 5, transpose = TRUE, seed = sample(1:10^6, 1))
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("BPCA", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.BPCA[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # KNN
+  start_t <- Sys.time()
+  X_impute.KNN <- MsCoreUtils::impute_knn(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("KNN", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.KNN[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # QRILC
+  start_t <- Sys.time()
+  X_impute.QRILC <- MsCoreUtils::impute_QRILC(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("QRILC", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.QRILC[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # MinDet
+  start_t <- Sys.time()
+  X_impute.MinDet <- MsCoreUtils::impute_MinDet(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("MinDet", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.MinDet[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # Mean
+  start_t <- Sys.time()
+  X_impute.Mean <- meanImpute(X_miss)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("Mean", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.Mean[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # missForest
+  X_miss <- X_miss[rowSums(!is.na(X_miss)) > 1, ]
+  X_ground <- X_ground[rownames(X_miss), ]
+  missMat_true <- missMat_true[rownames(X_miss), ]
+  start_t <- Sys.time()
+  X_impute.missForest <- missForest::missForest(t(X_miss))$ximp %>% t()
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("missForest", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.missForest[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+  
+  # msImpute
+  X_miss <- X_miss[rowSums(!is.na(X_miss)) > 3, ]
+  X_ground <- X_ground[rownames(X_miss), ]
+  missMat_true <- missMat_true[rownames(X_miss), ]
+  start_t <- Sys.time()
+  X_impute.msImpute <- msImpute(y = X_miss, method = "v2-mnar", 
+                                group = colData(lung_cancer_dilution_benchmark)$tissueType)
+  consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+  resTab <- tibble(Method = rep("msImpute", 2),
+                   Group = c("RMSD", "Time"),
+                   Value = c(calcRMSD(X_ground[missMat_true], X_impute.msImpute[missMat_true]),
+                             consumed_time)) %>%
+      bind_rows(resTab)
+  
+}) %>% bind_rows()
+
+# write.csv(rmsd_dilution75, "output/rmsd_dilution75.csv")
+```
+
+## Plot: Figure 3A,B
+Missing value pattern
+```{r, fig.height = 3, fig.width = 10}
+# 50%
+X_miss100_df <- log2(X_miss100_raw[rownames(X_miss50_df), colnames(X_miss50_df)])
+abundance <- rowMeans(X_miss100_df, na.rm = TRUE)
+missMat_true <- (!is.na(X_miss100_df) & is.na(X_miss50_df))
+missingness <- rowSums(missMat_true) / rowSums(!is.na(X_miss100_df))
+
+p1 <- data.frame("missingness" = missingness, "abundance" = abundance) %>%
+  ggplot(aes(x = abundance, y = missingness)) +
+  geom_point(color = "lightblue", size = 1) +
+  theme_bw() +
+  theme(
+    axis.text = element_text(size = 14),
+    axis.title = element_text(size = 14, face = "bold")) +
+  ylim(0, 1) +
+  labs(title = "50% dilution fraction", x = "protein abundance", y = "missing rate")
+
+# 75%
+X_miss100_df <- log2(X_miss100_raw[rownames(X_miss75_df), colnames(X_miss75_df)])
+abundance <- rowMeans(X_miss100_df, na.rm = TRUE)
+missMat_true <- (!is.na(X_miss100_df) & is.na(X_miss75_df))
+missingness <- rowSums(missMat_true) / rowSums(!is.na(X_miss100_df))
+
+p2 <- data.frame("missingness" = missingness, "abundance" = abundance) %>%
+  ggplot(aes(x = abundance, y = missingness)) +
+  geom_point(color = "lightblue", size = 1) +
+  theme_bw() +
+  theme(
+    axis.text = element_text(size = 14),
+    axis.title = element_text(size = 14, face = "bold")) +
+  ylim(0, 1) +
+  labs(title = "75% dilution fraction", x = "protein abundance", y = "missing rate")
+
+cowplot::plot_grid(p1, p2, nrow = 1, labels = c("A", "B"))
+```
+
+## Plot: Figure 3C,D
+RMSD
+```{r, fig.height = 4, fig.width = 10}
+rmsd_dilution75 <- read_csv("output/rmsd_dilution_100vs75.csv") %>% select(-1)
+rmsd_dilution50 <- read_csv("output/rmsd_dilution_100vs50.csv") %>% select(-1)
+p3 <- rmsd_dilution50[rmsd_dilution50$Group == "RMSD", ] %>%
+  group_by(Method) %>%
+  summarise(mean = mean(Value), sd = sd(Value), n = length(Value)) %>%
+  ungroup() %>%
+  arrange(mean) %>%
+  mutate(Method = factor(Method, levels = Method)) %>%
+  ggplot(aes(x = Method, y = mean, fill = Method, label = mean)) +
+  geom_bar(stat = "identity") +
+  geom_errorbar(aes(x = Method, 
+                    ymin = mean - 1.96 * sd / (n^0.5), 
+                    ymax = mean + 1.96 * sd / (n^0.5)), 
+                width = 0.5, colour = "black", alpha = 0.9, size = 0.5) +
+  geom_label(aes(label = round(mean, 2)), alpha = 0.2, size = 4, face = "bold", nudge_y = 0.2, show.legend  = F) +
+  scale_fill_manual(values = METHOD_COLORS) +
+  theme_bw() + 
+  theme(
+    strip.background = element_blank(),
+    strip.placement = "outside",
+    strip.text = element_text(size = 14),
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 60, vjust = 1, hjust = 1),
+    axis.text.y = element_text(size = 14),
+    legend.position = "none",
+    legend.text = element_text(size = 14),
+    legend.title = element_text(size = 14)) +
+  labs(title = "50% dilution fraction", y = "RMSD")
+
+p4 <- rmsd_dilution75[rmsd_dilution75$Group == "RMSD", ] %>%
+  group_by(Method) %>%
+  summarise(mean = mean(Value), sd = sd(Value), n = length(Value)) %>%
+  ungroup() %>%
+  arrange(mean) %>%
+  mutate(Method = factor(Method, levels = Method)) %>%
+  ggplot(aes(x = Method, y = mean, fill = Method, label = mean)) +
+  geom_bar(stat = "identity") +
+  geom_errorbar(aes(x = Method, 
+                    ymin = mean - 1.96 * sd / (n^0.5), 
+                    ymax = mean + 1.96 * sd / (n^0.5)), 
+                width = 0.5, colour = "black", alpha = 0.9, size = 0.5) +
+  geom_label(aes(label = round(mean, 2)), alpha = 0.2, size = 4, face = "bold", nudge_y = 0.2, show.legend  = F) +
+  scale_fill_manual(values = METHOD_COLORS) +
+  theme_bw() +
+  theme(
+    strip.background = element_blank(),
+    strip.placement = "outside",
+    strip.text = element_text(size = 14),
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 60, vjust = 1, hjust = 1),
+    axis.text.y = element_text(size = 14),
+    legend.position = "none",
+    legend.text = element_text(size = 14),
+    legend.title = element_text(size = 14)) +
+  labs(title = "75% dilution fraction", y = "RMSD")
+
+cowplot::plot_grid(p3, p4, nrow = 1, labels = c("C", "D"))
+```
+
+## Plot: Supplementary Figure 3C,D
+Time
+```{r, fig.height = 4, fig.width = 10}
+rmsd_dilution50$Value[rmsd_dilution50$Group == "Time"] <- rmsd_dilution50$Value[rmsd_dilution50$Group == "Time"] / 60
+rmsd_dilution50$Group[rmsd_dilution50$Group == "Time"] <- "Time (mins)"
+
+p1 <- rmsd_dilution50[rmsd_dilution50$Group == "Time (mins)" & !(rmsd_dilution50$Method %in% c("Mean", "MinDet", "QRILC", "KNN")), ] %>%
+  group_by(Method) %>%
+  summarise(mean = mean(Value), sd = sd(Value), n = length(Value)) %>%
+  ungroup() %>%
+  arrange(mean) %>%
+  mutate(Method = factor(Method, levels = Method)) %>% 
+  ggplot(aes(x = Method, y = mean, fill = Method)) +
+  geom_bar(stat = "identity") +
+  geom_errorbar(aes(x = Method, ymin = mean - 1.96 * sd / (n^0.5), ymax = mean + 1.96 * sd / (n^0.5)), width = 0.4, colour = "black", alpha = 0.9, size = 0.5, position = position_dodge(width=0.9)) +
+  labs(title = "50% dilution experiment dataset", y = "Time (mins)") +
+  scale_fill_manual(values = METHOD_COLORS) +
+  theme_bw() +
+  theme(
+    # aspect.ratio = 1,
+    strip.background = element_blank(),
+    strip.placement = "outside",
+    strip.text = element_text(size = 14),
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 60, vjust = 1, hjust = 1),
+    axis.text.y = element_text(size = 14),
+    legend.position = "none"
+  ) +
+  scale_y_continuous(breaks = seq(0, 14, 2))
+
+rmsd_dilution75$Value[rmsd_dilution75$Group == "Time"] <- rmsd_dilution75$Value[rmsd_dilution75$Group == "Time"] / 60
+rmsd_dilution75$Group[rmsd_dilution75$Group == "Time"] <- "Time (mins)"
+
+p2 <- rmsd_dilution75[rmsd_dilution75$Group == "Time (mins)" & !(rmsd_dilution75$Method %in% c("Mean", "MinDet", "QRILC", "KNN")), ] %>%
+  group_by(Method) %>%
+  summarise(mean = mean(Value), sd = sd(Value), n = length(Value)) %>%
+  ungroup() %>%
+  arrange(mean) %>%
+  mutate(Method = factor(Method, levels = Method)) %>% 
+  ggplot(aes(x = Method, y = mean, fill = Method)) +
+  geom_bar(stat = "identity") +
+  geom_errorbar(aes(x = Method, ymin = mean - 1.96 * sd / (n^0.5), ymax = mean + 1.96 * sd / (n^0.5)), width = 0.4, colour = "black", alpha = 0.9, size = 0.5, position = position_dodge(width=0.9)) +
+  labs(title = "75% dilution experiment dataset", y = "Time (mins)") +
+  scale_fill_manual(values = METHOD_COLORS) +
+  theme_bw() +
+  theme(
+    # aspect.ratio = 1,
+    strip.background = element_blank(),
+    strip.placement = "outside",
+    strip.text = element_text(size = 14),
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 60, vjust = 1, hjust = 1),
+    axis.text.y = element_text(size = 14),
+    legend.position = "none"
+  ) +
+  scale_y_continuous(breaks = seq(0, 14, 2))
+
+cowplot::plot_grid(p1, p2, labels = c("C", "D"))
+```
+

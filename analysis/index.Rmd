@@ -1,0 +1,27 @@
+---
+title: "Home"
+site: workflowr::wflow_site
+output:
+  workflowr::wflow_html:
+    toc: false
+editor_options:
+  chunk_output_type: console
+---
+
+# msBayesImpute: a versatile framework for addressing missing values in biomedical mass-spectrometry proteomic data 
+
+## 1. Synthetic data
+
+- [Assessing data structure recovery and dropout patterns under different sample sizes and missing rates](1.1-syntheticData_parameter_benchmark.html)
+
+- [The effect of imputation on median normalisation](1.2-syntheticData_normalisation.html)
+
+## 2. Semi-synthetic data (HeLa cell line, Webel et al., 2024)
+- [Performance on simulated missing values](2.1-HeLaCellLine_benchmark.html)
+
+## 3. Lung cancer serial dilution experiment
+- [Reconstruction evaluation](3.1-LungCancer_reconstruction.html)
+
+- [Implement imputation, vsn and statistics](3.2-LungCancer_implement.html)
+
+- [Visualise results of differential expresssion and meaian normalisation](3.3-LungCancer_plot_normalisation_DE.html)

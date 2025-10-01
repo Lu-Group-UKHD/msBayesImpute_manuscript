@@ -1,0 +1,384 @@
+---
+title: "Lung cancer serial dilution experiment as validation dataset"
+author: "Jiaojiao He"
+date: "2025-08-08"
+output: html_document
+---
+
+```{r setup, include = FALSE}
+library(SummarizedExperiment)
+library(tidyverse)
+library(grid)
+source("code/helper.R")
+```
+
+Global colors
+```{r}
+frontier_colors <- ggsci::pal_frontiers()(10)
+METHOD_COLORS <- c("msBayesImpute" = frontier_colors[1],
+  "msImpute" = frontier_colors[2],
+  "missForest" = frontier_colors[3],
+  "BPCA" = frontier_colors[4], 
+  "MOFA2" = frontier_colors[5],
+  "PIMMS" = frontier_colors[6],
+  "proDA" = frontier_colors[7],
+  "MinDet" = "#197EC0FF",
+  "KNN" = frontier_colors[8],
+  "QRILC" = frontier_colors[9],
+  "Mean" = frontier_colors[10],
+  "without imputation" = "black")
+```
+
+```{r}
+load("data/LungCancer_study/lung_cancer_dilution_benchmark.RData")
+X_miss100_raw <- assays(lung_cancer_dilution_benchmark)$frac_100
+X_miss50_raw <- assays(lung_cancer_dilution_benchmark)$frac_50
+X_miss75_raw <- assays(lung_cancer_dilution_benchmark)$frac_75
+
+impList_lung50 <- readRDS("output/impList_lung50.rds")
+impList_lung75 <- readRDS("output/impList_lung75.rds")
+```
+
+# Normalisation
+## Calculate intercept errors
+```{r}
+# 50%
+X_ground <- X_miss100_raw[rowSums(!is.na(X_miss50_raw)) > 0, ] %>% log2()
+method_names <- names(impList_lung50)
+diffTab50 <- lapply(method_names, function(method){
+  tibble(difference = calcInterDiff(impList_lung50[[method]], X_ground), 
+         type = method)}) %>% 
+  bind_rows() %>%
+  group_by(type) %>%
+  mutate(sampID = 1:length(difference))
+
+order_items50 <- diffTab50 %>% 
+  group_by(type) %>% 
+  summarise(value = mean(difference)) %>%
+  arrange(desc(value)) %>%
+  pull(type)
+
+# 75%
+X_ground <- X_miss100_raw[rowSums(!is.na(X_miss75_raw)) > 0, ] %>% log2()
+method_names <- names(impList_lung75)
+diffTab75 <- lapply(method_names, function(method){
+  tibble(difference = calcInterDiff(impList_lung75[[method]], X_ground), 
+         type = method)}) %>% 
+  bind_rows() %>%
+  group_by(type) %>%
+  mutate(sampID = 1:length(difference))
+
+order_items75 <- diffTab75 %>% 
+  group_by(type) %>% 
+  summarise(value = mean(difference)) %>%
+  arrange(desc(value)) %>%
+  pull(type)
+```
+
+## Plot: Figure 3E,F
+```{r line plot, fig.height = 4, fig.width = 10}
+p1 <- diffTab50 %>%
+  mutate(type = factor(type, levels = order_items50)) %>%
+  ggplot(aes(x = type, y = difference, color = type)) +
+  ggbeeswarm::geom_beeswarm(size = 1, method = "center") +
+  geom_hline(yintercept = 0, color = "gray", linetype = "dashed") +
+  theme_bw()+
+  theme(plot.title = element_text(hjust = 0.9, vjust = -10),
+    legend.position = "none",
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 60, hjust = 1),
+    axis.text.y = element_text(size = 14)
+  ) +
+  scale_color_manual(values = METHOD_COLORS) +
+  coord_cartesian(clip = "off") +
+  labs(title = "50% dilution fraction") +
+  scale_y_continuous(breaks = (-1:4)/4, limits = c(-0.25, 1))
+
+p2 <- diffTab75 %>%
+  mutate(type = factor(type, levels = order_items75)) %>%
+  ggplot(aes(x = type, y = difference, color = type)) +
+  ggbeeswarm::geom_beeswarm(size = 1, method = "center") +
+  geom_hline(yintercept = 0, color = "gray", linetype = "dashed") +
+  theme_bw()+
+  theme(plot.title = element_text(hjust = 0.9, vjust = -10),
+    legend.position = "none",
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 60, hjust = 1),
+    axis.text.y = element_text(size = 14)
+  ) +
+  scale_color_manual(values = METHOD_COLORS) +
+  coord_cartesian(clip = "off") +
+  labs(title = "75% dilution fraction") +
+  scale_y_continuous(breaks = (-1:4)/4, limits = c(-0.25, 1))
+
+cowplot::plot_grid(p1, p2, nrow = 1, labels = c("E", "F"))
+```
+
+# Differential analysis
+## Plot: Figure 4A,C
+```{r, fig.height = 6, fig.width = 4.15}
+stat_list.dilution50 <- readRDS("output/stat_list.dilution50.RData")
+method_names <- names(stat_list.dilution50)
+method_names <- method_names[method_names != c("true")]
+
+# statistic table
+fdrDF50 <- lapply(seq(0.001, 0.5, 0.001), function(fdr) {
+  lapply(method_names, function(method) {
+    true_id <- stat_list.dilution50$true[stat_list.dilution50$true$adj.P.Val <= fdr, ]$Feature
+    stat_test <- stat_list.dilution50[[method]]
+    pos <- stat_test[stat_test$adj.P.Val <= fdr, ]$Feature
+    true <- intersect(pos, true_id)
+    tibble(`Desired FDR` = fdr,
+           Method = method,
+           `Actual FDR` = 1 - length(true) / length(pos),
+           `True Positive Rate` = length(true) / length(true_id))
+  }) %>% bind_rows()
+}) %>% bind_rows()
+
+grob1 <- grobTree(textGrob("anti-conservative", x = 0.1,  y = 0.9, hjust = 0, 
+                          gp = gpar(col = "darkgray", fontsize = 13, fontface = "italic")))
+grob2 <- grobTree(textGrob("conservative", x = 0.4,  y = 0.1, hjust = 0, 
+                          gp = gpar(col = "darkgray", fontsize = 13, fontface = "italic")))
+grob3 <- grobTree(textGrob("optimal", x = 0.7,  y = 0.65, hjust = 0, rot = 45, 
+                          gp = gpar(col = "darkgray", fontsize = 13, fontface = "italic")))
+
+p1 <- ggplot(fdrDF50[fdrDF50$Method != "true", ], aes(x = `Desired FDR`, y = `Actual FDR`, linetype = Method, color = Method)) +
+  geom_line(size = 0.5) +
+  # geom_function(fun = Vectorize(function(x) {
+  #   if(x < 0.25 & x > 0)
+  #     return(x)
+  #   else
+  #     return(NA)
+  #   }), color = 'gray') +
+  geom_abline(intercept = 0, slope = 1, color = 'gray', size = 1) +
+  geom_polygon(data = data.frame(x = c(0, 0, 0.25), y = c(0, 0.25, 0.25), Method = "none"), 
+               aes(x = x, y = y), alpha = 0.1,fill = "red", linetype = 0) +
+  geom_polygon(data = data.frame(x = c(0, 0.25, 0.25), y = c(0, 0, 0.25), Method = "none"), 
+               aes(x = x, y = y), alpha = 0.1,fill = "blue", linetype = 0) +
+  annotation_custom(grob1) + annotation_custom(grob2) + annotation_custom(grob3) +
+  theme_bw() +
+  theme(
+    legend.position = "none",
+    plot.margin = unit(c(5.5, 110, 5.5, 5.5), "pt"),
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_text(size = 14, face = "bold"),
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 14)
+  ) +
+  ggrepel::geom_label_repel(
+    aes(label = Method),
+    fdrDF50[fdrDF50$`Desired FDR` == 0.25 & fdrDF50$Method != "true", ],
+    size = 3.5,
+    direction = "y",
+    xlim = c(0.3, 0.55),
+    hjust = 0,
+    max.overlaps = 100,
+    segment.size = .5,
+    segment.alpha = .5,
+    segment.linetype = "dotted",
+    box.padding = 0.1,
+    fill = "white"
+  ) +
+  scale_color_manual(values = METHOD_COLORS) +
+  coord_cartesian(ylim = c(0, NA), clip = "off") +
+  labs(title = "50% dilution fraction") +
+  xlim(0, 0.25) +
+  ylim(0, 0.25)
+
+p2 <- ggplot(fdrDF50[fdrDF50$Method != "true" , ], aes(x = `Desired FDR`, y = `True Positive Rate`, linetype = Method, color = Method)) +
+  geom_line(size = 0.5) +
+  theme_bw() +
+  theme(
+    legend.position = "none",
+    plot.margin = unit(c(5.5, 110, 5.5, 5.5), "pt"),
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_text(size = 14, face = "bold"),
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 14)
+  ) +
+  ggrepel::geom_label_repel(
+    aes(label = Method),
+    fdrDF50[fdrDF50$`Desired FDR` == 0.25 & fdrDF50$Method != "true", ],
+    size = 3.5,
+    direction = "y",
+    xlim = c(0.3, 0.55),
+    hjust = 0,
+    max.overlaps = 100,
+    segment.size = .5,
+    segment.alpha = .5,
+    segment.linetype = "dotted",
+    box.padding = 0.1,
+    fill = "white"
+  ) +
+  scale_color_manual(values = METHOD_COLORS) +
+  coord_cartesian(ylim = c(0.6, 1), clip = "off") +
+  labs(title = "50% dilution fraction", y = "TPR") +
+  xlim(0, 0.25)
+
+cowplot::plot_grid(p1, p2, nrow = 2, labels = c("A", "C"))
+```
+
+## Plot: Figure 4B,D
+```{r, fig.height = 6, fig.width = 4.15}
+stat_list.dilution75 <- readRDS("output/stat_list.dilution75.RData")
+
+# statistic table
+fdrDF75 <- lapply(seq(0.001, 0.5, 0.001), function(fdr) {
+  lapply(method_names, function(method) {
+    true_id <- stat_list.dilution75$true[stat_list.dilution75$true$adj.P.Val <= fdr, ]$Feature
+    stat_test <- stat_list.dilution75[[method]]
+    pos <- stat_test[stat_test$adj.P.Val <= fdr, ]$Feature
+    true <- intersect(pos, true_id)
+    tibble(
+      `Desired FDR` = fdr,
+      Method = method,
+      `Actual FDR` = 1 - length(true) / length(pos),
+      `True Positive Rate` = length(true) / length(true_id)
+    )
+  }) %>% do.call(rbind, .)
+}) %>% do.call(rbind, .)
+
+grob2 <- grobTree(textGrob("conservative", x = 0.4,  y = 0.4, hjust = 0, 
+                          gp = gpar(col = "darkgray", fontsize = 13, fontface = "italic")))
+
+p1 <- ggplot(fdrDF75[fdrDF75$Method != "true", ], aes(x = `Desired FDR`, y = `Actual FDR`, linetype = Method, color = Method)) +
+  geom_line(size = 0.5) +
+  # geom_function(fun = Vectorize(function(x) {
+  #   if(x < 0.25 & x > 0)
+  #     return(x)
+  #   else
+  #     return(NA)
+  #   }), color = 'gray') +
+  geom_abline(intercept = 0, slope = 1, color = 'gray', size = 1) +
+  geom_polygon(data = data.frame(x = c(0, 0, 0.25), y = c(0, 0.25, 0.25), Method = "none"), 
+               aes(x = x, y = y), alpha = 0.1,fill = "red", linetype = 0) +
+  geom_polygon(data = data.frame(x = c(0, 0.25, 0.25), y = c(0, 0, 0.25), Method = "none"), 
+               aes(x = x, y = y), alpha = 0.1,fill = "blue", linetype = 0) +
+  annotation_custom(grob1) + annotation_custom(grob2) + annotation_custom(grob3) +
+  theme_bw() +
+  theme(
+    legend.position = "none",
+    plot.margin = unit(c(5.5, 110, 5.5, 5.5), "pt"),
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_text(size = 14, face = "bold"),
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 14)
+  ) +
+  ggrepel::geom_label_repel(
+    aes(label = Method),
+    fdrDF75[fdrDF75$`Desired FDR` == 0.25 & fdrDF75$Method != "true", ],
+    size = 3.5,
+    direction = "y",
+    xlim = c(0.3, 0.55),
+    hjust = 0,
+    max.overlaps = 100,
+    segment.size = .5,
+    segment.alpha = .5,
+    segment.linetype = "dotted",
+    box.padding = .1,
+    fill = "white"
+  ) +
+  scale_color_manual(values = METHOD_COLORS) +
+  coord_cartesian(ylim = c(0, NA), clip = "off") +
+  labs(title = "75% dilution fraction") +
+  xlim(0, 0.25) +
+  ylim(0, 0.25)
+
+p2 <- ggplot(fdrDF75[fdrDF75$Method != "true" , ], aes(x = `Desired FDR`, y = `True Positive Rate`, linetype = Method, color = Method)) +
+  geom_line(size = 0.5) +
+  theme_bw() +
+  theme(
+    legend.position = "none",
+    plot.margin = unit(c(5.5, 110, 5.5, 5.5), "pt"),
+    axis.title.y = element_text(size = 14, face = "bold"),
+    axis.title.x = element_text(size = 14, face = "bold"),
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 14)
+  ) +
+  ggrepel::geom_label_repel(
+    aes(label = Method),
+    fdrDF75[fdrDF75$`Desired FDR` == 0.25 & fdrDF75$Method != "true", ],
+    size = 3.5,
+    direction = "y",
+    xlim = c(0.3, 0.55),
+    hjust = 0,
+    max.overlaps = 100,
+    segment.size = .5,
+    segment.alpha = .5,
+    segment.linetype = "dotted",
+    box.padding = .1,
+    fill = "white"
+  ) +
+  scale_color_manual(values = METHOD_COLORS) +
+  coord_cartesian(ylim = c(0.6, 1), clip = "off") +
+  labs(title = "75% dilution fraction", y = "TPR") +
+  xlim(0, 0.25)
+
+cowplot::plot_grid(p1, p2, nrow = 2, labels = c("B", "D"))
+```
+
+## Plot: Supplementary Table 1 
+```{r}
+f1Tab50 <- lapply(names(stat_list.dilution50), function(method) {
+  true_id <- stat_list.dilution50$true[stat_list.dilution50$true$adj.P.Val < 0.05, ]$Feature
+  stat_test <- stat_list.dilution50[[method]]
+  pos <- stat_test[stat_test$adj.P.Val <= 0.05, ]$Feature
+
+  true <- intersect(pos, true_id)
+  precision <- length(true) / length(pos)
+  recall <- length(true) / length(true_id)
+
+  tibble(
+    `Desired FDR` = 0.05,
+    Method = method,
+    `F1 score` = 2 / (1 / precision + 1 / recall)
+  )
+}) %>%
+  do.call(rbind, .) %>%
+  arrange(`F1 score`)
+
+f1Tab50 <- f1Tab50[f1Tab50$Method != "true", ] %>% 
+  select(-1) %>% 
+  mutate(Experiment = "50% dilution experiment dataset") %>% 
+  arrange(desc(`F1 score`)) %>%
+  select(Experiment, Method, `F1 score`) 
+
+f1Tab75 <- lapply(names(stat_list.dilution75), function(method) {
+  true_id <- stat_list.dilution75$true[stat_list.dilution75$true$adj.P.Val < 0.05, ]$Feature
+  stat_test <- stat_list.dilution75[[method]]
+  pos <- stat_test[stat_test$adj.P.Val <= 0.05, ]$Feature
+
+  true <- intersect(pos, true_id)
+  precision <- length(true) / length(pos)
+  recall <- length(true) / length(true_id)
+
+  tibble(
+    `Desired FDR` = 0.05,
+    Method = method,
+    `F1 score` = 2 / (1 / precision + 1 / recall)
+  )
+}) %>%
+  do.call(rbind, .) %>%
+  arrange(`F1 score`)
+
+f1Tab75 <- f1Tab75[f1Tab75$Method != "true", ] %>% 
+  select(-1) %>% 
+  mutate(Experiment = "75% dilution experiment dataset") %>% 
+  arrange(desc(`F1 score`)) %>%
+  select(Experiment, Method, `F1 score`) 
+
+f1Tab50 %>%
+  bind_rows(f1Tab75) %>%
+  mutate(`F1 score` = round(`F1 score`, 4)) %>%
+  flextable::flextable() %>%
+  flextable::autofit() %>%
+  flextable::merge_v(j = c("Experiment")) %>% 
+  flextable::valign(j = 1, valign = "top") %>%
+  flextable::hline(i = unique(cumsum(.$body$spans$columns[,1])), 
+        border = officer::fp_border(width = 2)) %>% 
+  flextable::fix_border_issues()
+```
+
+
