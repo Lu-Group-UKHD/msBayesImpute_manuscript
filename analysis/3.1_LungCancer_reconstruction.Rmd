@@ -1,0 +1,218 @@
+---
+title: "Reconstruction error using Lung cancer serial dilution experiment"
+author: "Jiaojiao He"
+date: "2025-08-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(reticulate)
+source_python("code/PIMMS.py")
+library(msBayesImpute)
+library(tidyverse)
+library(limma)
+library(SummarizedExperiment)
+source("code/helper.R")
+```
+
+```{r a function that calculates rmsd across selected tools}
+# a function to calculate RMSD of reconstructing missing values
+benchmark_rmsd <- function(X_miss, X_ground, normalize = FALSE, tool_names) {
+  res <- lapply(1:5, function(i) {
+    # median normalize or not
+    if (!normalize) X_miss <- median_normalize(X_miss)
+    X_ground <- median_normalize(X_ground)
+    
+    # a missing mask
+    missMat <- (!is.na(X_ground[rownames(X_miss), ])) & is.na(X_miss)
+    missMat[rowSums(!is.na(X_miss)) <= 3, ] <- FALSE
+
+    lapply(tool_names, function(tool) {
+      if (tool == "missForest") {
+        X_miss <- X_miss[rowSums(!is.na(X_miss)) > 1, ]
+      } else if (tool == "msImpute") {
+        X_miss <- X_miss[rowSums(!is.na(X_miss)) > 3, ]
+      }
+      X_ground <- X_ground[rownames(X_miss), ]
+      missMat <- missMat[rownames(X_miss), ]
+      
+      # impute
+      start_t <- Sys.time()
+      data <- perform_imputation(tool, X_miss,
+        nPCs = 5, colmax = 0.8, seed = sample(1:10^6, 1),
+        method = "v2-mnar",
+        group = colData(lung_cancer_dilution_benchmark)$tissueType
+      )
+      consumed_time <- as.numeric(Sys.time() - start_t, units = "secs")
+      
+      # median normalize or not 
+      if (normalize) {
+        data[is.na(X_ground)] <- NA
+        data <- median_normalize(data)
+      }
+
+      tibble(
+        Method = rep(tool, 2),
+        Group = c("RMSD", "Time (mins)"),
+        Value = c(
+          calcRMSD(X_ground[missMat], data[missMat]),
+          round(consumed_time / 60, 1)
+        )
+      )
+    }) %>% bind_rows()
+  }) %>% bind_rows()
+  return(res)
+}
+```
+
+# 50% dilution experiment
+```{r Preprocessing 1}
+# import
+load("data/LungCancer_study/lung_cancer_dilution_benchmark.RData")
+X_miss50_raw <- assays(lung_cancer_dilution_benchmark)$frac_50
+X_miss100_raw <- assays(lung_cancer_dilution_benchmark)$frac_100
+
+# remove complete missing proteins and samples, log transformation
+X_miss50_df <- log2(X_miss50_raw[rowSums(!is.na(X_miss50_raw)) > 0, colSums(!is.na(X_miss50_raw)) > 0])
+X_miss100_df <- log2(X_miss100_raw[rownames(X_miss50_df), colnames(X_miss50_df)])
+```
+
+same as in synthetic and semi-synthetic data, the normalize-first tools are missForest, PIMMS, BPCA and QRILC, the remainings are impute-first
+```{r Imputation by different methods 1, eval = FALSE}
+# impute-first tools
+rmsd_lung50 <- benchmark_rmsd(X_miss50_df, X_miss100_df, normalize = TRUE, tool_names = impute_first_tools)
+
+# normalize-first tools
+rmsd_lung50 <- benchmark_rmsd(X_miss50_df, X_miss100_df,
+  normalize = FALSE,
+  tool_names = normalize_first_tools
+) %>%
+  bind_rows(rmsd_lung50)
+```
+
+# 75% dilution experiment
+```{r Preprocessing 2}
+# import
+X_miss75_raw <- assays(lung_cancer_dilution_benchmark)$frac_75
+
+# remove complete missing proteins and samples, transformation
+X_miss75_df <- log2(X_miss75_raw[rowSums(!is.na(X_miss75_raw)) > 0, colSums(!is.na(X_miss75_raw)) > 0])
+X_miss100_df <- log2(X_miss100_raw[rownames(X_miss75_df), colnames(X_miss75_df)])
+```
+
+```{r Imputation by different methods 2, eval = FALSE}
+# impute-first tools
+rmsd_lung75 <- benchmark_rmsd(X_miss75_df, X_miss100_df, normalize = TRUE, tool_names = impute_first_tools)
+
+# normalize-first tools
+rmsd_lung75 <- benchmark_rmsd(X_miss75_df, X_miss100_df, normalize = FALSE, tool_names = normalize_first_tools) %>%
+  bind_rows(rmsd_lung75)
+```
+
+```{r Save data, eval = FALSE}
+rmsd_lung.dilution <- bind_rows(
+  mutate(rmsd_lung50, "Dilution" = 50),
+  mutate(rmsd_lung75, "Dilution" = 75)
+)
+# write.csv(rmsd_lung.dilution, "output/rmsd_lung.dilution.csv")
+```
+
+# Combine the RMSD results of two experiments
+## Figure 4a,b
+```{r Missing value pattern, fig.height = 3, fig.width = 9, dpi = 300}
+missing_plots <- lapply(c(75, 50), function(dilution) {
+  X <- get(paste0("X_miss", dilution, "_df"))
+  X_miss100_df <- log2(X_miss100_raw[rownames(X), colnames(X)])
+  abundance <- rowMeans(X_miss100_df, na.rm = TRUE)
+  missMat_true <- !is.na(X_miss100_df) & is.na(X)
+  missingness <- rowSums(missMat_true) / rowSums(!is.na(X_miss100_df))
+
+  plot_missPat(missingness, abundance) +
+    labs(title = paste0(dilution, "% dilution fraction"), x = "Protein abundance", y = "Missing rate")
+})
+
+cowplot::plot_grid(plotlist = missing_plots, nrow = 1, labels = c("a", "b"))
+```
+
+## Figure 4c,d
+```{r RMSD, fig.height = 4, fig.width = 9, dpi = 300}
+rmsd_lung.dilution <- read_csv("output/rmsd_lung.dilution.csv")[-1]
+
+rmsd_plots <- lapply(c(75, 50), function(dilution) {
+  rmsd_lung <- rmsd_lung.dilution[rmsd_lung.dilution$Dilution == dilution, ]
+  rmsd_lung[rmsd_lung$Group == "RMSD", ] %>%
+    group_by(Method) %>%
+    summarise(mean = mean(Value), sd = sd(Value), n = length(Value)) %>%
+    ungroup() %>%
+    arrange(mean) %>%
+    mutate(Method = factor(Method, levels = Method)) %>%
+    ggplot(aes(x = Method, y = mean, fill = Method, label = mean)) +
+    geom_bar(stat = "identity") +
+    geom_errorbar(
+      aes(
+        x = Method,
+        ymin = mean - 1.96 * sd / (n^0.5),
+        ymax = mean + 1.96 * sd / (n^0.5)
+      ),
+      width = 0.5, colour = "black", alpha = 0.9, size = 0.5
+    ) +
+    geom_label(aes(label = round(mean, 2)),
+      alpha = 0.2, size = 3.5,
+      nudge_y = 0.3, show.legend = F
+    ) +
+    scale_fill_manual(values = METHOD_COLORS) +
+    theme_classic() +
+    plot_theme2 +
+    theme(
+      strip.background = element_blank(),
+      strip.placement = "outside",
+      axis.title.x = element_blank(),
+      axis.text.x = element_text(size = 14, angle = 60, vjust = 1, hjust = 1),
+      legend.position = "none"
+    ) +
+    ylim(0, 4) +
+    labs(title = paste0(dilution, "% dilution fraction"), y = "RMSD")
+})
+
+cowplot::plot_grid(plotlist = rmsd_plots, nrow = 1, labels = c("c", "d"))
+```
+
+## Supplementary Figure 2c,d
+```{r Time, fig.height = 4, fig.width = 9, dpi = 300}
+time_plots <- lapply(c(75, 50), function(dilution) {
+  rmsd_lung <- rmsd_lung.dilution[rmsd_lung.dilution$Dilution == dilution, ]
+  rmsd_lung[rmsd_lung$Group == "Time (mins)" & !(rmsd_lung$Method %in% c("Mean", "MinDet", "QRILC", "KNN", "MOFA2")), ] %>%
+    group_by(Method) %>%
+    summarise(mean = mean(Value), sd = sd(Value), n = length(Value)) %>%
+    ungroup() %>%
+    arrange(mean) %>%
+    mutate(Method = factor(Method, levels = Method)) %>%
+    ggplot(aes(x = Method, y = mean, fill = Method)) +
+    geom_bar(stat = "identity") +
+    geom_errorbar(
+      aes(
+        x = Method,
+        ymin = mean - 1.96 * sd / (n^0.5),
+        ymax = mean + 1.96 * sd / (n^0.5)
+      ),
+      width = 0.4, colour = "black", alpha = 0.9, size = 0.5,
+      position = position_dodge(width = 0.9)
+    ) +
+    labs(title = paste0(dilution, "% dilution fraction"), y = "Time (mins)") +
+    scale_fill_manual(values = METHOD_COLORS) +
+    theme_classic() +
+    plot_theme2 +
+    theme(
+      # aspect.ratio = 1,
+      strip.background = element_blank(),
+      strip.placement = "outside",
+      axis.title.x = element_blank(),
+      axis.text.x = element_text(size = 14, angle = 60, vjust = 1, hjust = 1),
+      legend.position = "none"
+    ) +
+    ylim(0, 2.5)
+})
+
+cowplot::plot_grid(plotlist = time_plots, labels = c("c", "d"))
+```
+

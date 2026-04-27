@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+<meta charset="utf-8" />
+<meta name="generator" content="pandoc" />
+<meta http-equiv="X-UA-Compatible" content="IE=EDGE" />
+
+
+<meta name="author" content="Jiaojiao He" />
+
+<meta name="date" content="2025-08-08" />
+
+<title>Synthetic data under different missing rates</title>
+
+<script src="site_libs/header-attrs-2.30/header-attrs.js"></script>
+<script src="site_libs/jquery-3.6.0/jquery-3.6.0.min.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link href="site_libs/bootstrap-3.3.5/css/cosmo.min.css" rel="stylesheet" />
+<script src="site_libs/bootstrap-3.3.5/js/bootstrap.min.js"></script>
+<script src="site_libs/bootstrap-3.3.5/shim/html5shiv.min.js"></script>
+<script src="site_libs/bootstrap-3.3.5/shim/respond.min.js"></script>
+<style>h1 {font-size: 34px;}
+       h1.title {font-size: 38px;}
+       h2 {font-size: 30px;}
+       h3 {font-size: 24px;}
+       h4 {font-size: 18px;}
+       h5 {font-size: 16px;}
+       h6 {font-size: 12px;}
+       code {color: inherit; background-color: rgba(0, 0, 0, 0.04);}
+       pre:not([class]) { background-color: white }</style>
+<script src="site_libs/jqueryui-1.13.2/jquery-ui.min.js"></script>
+<link href="site_libs/tocify-1.9.1/jquery.tocify.css" rel="stylesheet" />
+<script src="site_libs/tocify-1.9.1/jquery.tocify.js"></script>
+<script src="site_libs/navigation-1.1/tabsets.js"></script>
+<link href="site_libs/highlightjs-9.12.0/textmate.css" rel="stylesheet" />
+<script src="site_libs/highlightjs-9.12.0/highlight.js"></script>
+<link href="site_libs/tabwid-1.1.3/tabwid.css" rel="stylesheet" />
+<script src="site_libs/tabwid-1.1.3/tabwid.js"></script>
+
+<link rel="icon" href="https://github.com/workflowr/workflowr-assets/raw/main/img/reproducible.png">
+<!-- Add a small amount of space between sections. -->
+<style type="text/css">
+div.section {
+  padding-top: 12px;
+}
+</style>
+
+
+
+<style type="text/css">
+  code{white-space: pre-wrap;}
+  span.smallcaps{font-variant: small-caps;}
+  span.underline{text-decoration: underline;}
+  div.column{display: inline-block; vertical-align: top; width: 50%;}
+  div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+  ul.task-list{list-style: none;}
+    </style>
+
+<style type="text/css">code{white-space: pre;}</style>
+<script type="text/javascript">
+if (window.hljs) {
+  hljs.configure({languages: []});
+  hljs.initHighlightingOnLoad();
+  if (document.readyState && document.readyState === "complete") {
+    window.setTimeout(function() { hljs.initHighlighting(); }, 0);
+  }
+}
+</script>
+
+
+
+
+
+
+
+
+
+<style type = "text/css">
+.main-container {
+  max-width: 940px;
+  margin-left: auto;
+  margin-right: auto;
+}
+img {
+  max-width:100%;
+}
+.tabbed-pane {
+  padding-top: 12px;
+}
+.html-widget {
+  margin-bottom: 20px;
+}
+button.code-folding-btn:focus {
+  outline: none;
+}
+summary {
+  display: list-item;
+}
+details > summary > p:only-child {
+  display: inline;
+}
+pre code {
+  padding: 0;
+}
+</style>
+
+
+<style type="text/css">
+.dropdown-submenu {
+  position: relative;
+}
+.dropdown-submenu>.dropdown-menu {
+  top: 0;
+  left: 100%;
+  margin-top: -6px;
+  margin-left: -1px;
+  border-radius: 0 6px 6px 6px;
+}
+.dropdown-submenu:hover>.dropdown-menu {
+  display: block;
+}
+.dropdown-submenu>a:after {
+  display: block;
+  content: " ";
+  float: right;
+  width: 0;
+  height: 0;
+  border-color: transparent;
+  border-style: solid;
+  border-width: 5px 0 5px 5px;
+  border-left-color: #cccccc;
+  margin-top: 5px;
+  margin-right: -10px;
+}
+.dropdown-submenu:hover>a:after {
+  border-left-color: #adb5bd;
+}
+.dropdown-submenu.pull-left {
+  float: none;
+}
+.dropdown-submenu.pull-left>.dropdown-menu {
+  left: -100%;
+  margin-left: 10px;
+  border-radius: 6px 0 6px 6px;
+}
+</style>
+
+<script type="text/javascript">
+// manage active state of menu based on current page
+$(document).ready(function () {
+  // active menu anchor
+  href = window.location.pathname
+  href = href.substr(href.lastIndexOf('/') + 1)
+  if (href === "")
+    href = "index.html";
+  var menuAnchor = $('a[href="' + href + '"]');
+
+  // mark the anchor link active (and if it's in a dropdown, also mark that active)
+  var dropdown = menuAnchor.closest('li.dropdown');
+  if (window.bootstrap) { // Bootstrap 4+
+    menuAnchor.addClass('active');
+    dropdown.find('> .dropdown-toggle').addClass('active');
+  } else { // Bootstrap 3
+    menuAnchor.parent().addClass('active');
+    dropdown.addClass('active');
+  }
+
+  // Navbar adjustments
+  var navHeight = $(".navbar").first().height() + 15;
+  var style = document.createElement('style');
+  var pt = "padding-top: " + navHeight + "px; ";
+  var mt = "margin-top: -" + navHeight + "px; ";
+  var css = "";
+  // offset scroll position for anchor links (for fixed navbar)
+  for (var i = 1; i <= 6; i++) {
+    css += ".section h" + i + "{ " + pt + mt + "}\n";
+  }
+  style.innerHTML = "body {" + pt + "padding-bottom: 40px; }\n" + css;
+  document.head.appendChild(style);
+});
+</script>
+
+<!-- tabsets -->
+
+<style type="text/css">
+.tabset-dropdown > .nav-tabs {
+  display: inline-table;
+  max-height: 500px;
+  min-height: 44px;
+  overflow-y: auto;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+
+.tabset-dropdown > .nav-tabs > li.active:before, .tabset-dropdown > .nav-tabs.nav-tabs-open:before {
+  content: "\e259";
+  font-family: 'Glyphicons Halflings';
+  display: inline-block;
+  padding: 10px;
+  border-right: 1px solid #ddd;
+}
+
+.tabset-dropdown > .nav-tabs.nav-tabs-open > li.active:before {
+  content: "\e258";
+  font-family: 'Glyphicons Halflings';
+  border: none;
+}
+
+.tabset-dropdown > .nav-tabs > li.active {
+  display: block;
+}
+
+.tabset-dropdown > .nav-tabs > li > a,
+.tabset-dropdown > .nav-tabs > li > a:focus,
+.tabset-dropdown > .nav-tabs > li > a:hover {
+  border: none;
+  display: inline-block;
+  border-radius: 4px;
+  background-color: transparent;
+}
+
+.tabset-dropdown > .nav-tabs.nav-tabs-open > li {
+  display: block;
+  float: none;
+}
+
+.tabset-dropdown > .nav-tabs > li {
+  display: none;
+}
+</style>
+
+<!-- code folding -->
+
+
+
+<style type="text/css">
+
+#TOC {
+  margin: 25px 0px 20px 0px;
+}
+@media (max-width: 768px) {
+#TOC {
+  position: relative;
+  width: 100%;
+}
+}
+
+@media print {
+.toc-content {
+  /* see https://github.com/w3c/csswg-drafts/issues/4434 */
+  float: right;
+}
+}
+
+.toc-content {
+  padding-left: 30px;
+  padding-right: 40px;
+}
+
+div.main-container {
+  max-width: 1200px;
+}
+
+div.tocify {
+  width: 20%;
+  max-width: 260px;
+  max-height: 85%;
+}
+
+@media (min-width: 768px) and (max-width: 991px) {
+  div.tocify {
+    width: 25%;
+  }
+}
+
+@media (max-width: 767px) {
+  div.tocify {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+.tocify ul, .tocify li {
+  line-height: 20px;
+}
+
+.tocify-subheader .tocify-item {
+  font-size: 0.90em;
+}
+
+.tocify .list-group-item {
+  border-radius: 0px;
+}
+
+
+</style>
+
+
+
+</head>
+
+<body>
+
+
+<div class="container-fluid main-container">
+
+
+<!-- setup 3col/9col grid for toc_float and main content  -->
+<div class="row">
+<div class="col-xs-12 col-sm-4 col-md-3">
+<div id="TOC" class="tocify">
+</div>
+</div>
+
+<div class="toc-content col-xs-12 col-sm-8 col-md-9">
+
+
+
+
+<div class="navbar navbar-default  navbar-fixed-top" role="navigation">
+  <div class="container">
+    <div class="navbar-header">
+      <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-bs-toggle="collapse" data-target="#navbar" data-bs-target="#navbar">
+        <span class="icon-bar"></span>
+        <span class="icon-bar"></span>
+        <span class="icon-bar"></span>
+      </button>
+      <a class="navbar-brand" href="index.html">msBayesImpute_project</a>
+    </div>
+    <div id="navbar" class="navbar-collapse collapse">
+      <ul class="nav navbar-nav">
+        <li>
+  <a href="index.html">Home</a>
+</li>
+<li>
+  <a href="about.html">About</a>
+</li>
+<li>
+  <a href="license.html">License</a>
+</li>
+      </ul>
+      <ul class="nav navbar-nav navbar-right">
+        
+      </ul>
+    </div><!--/.nav-collapse -->
+  </div><!--/.container -->
+</div><!--/.navbar -->
+
+<div id="header">
+
+
+
+<h1 class="title toc-ignore">Synthetic data under different missing
+rates</h1>
+<h4 class="author">Jiaojiao He</h4>
+<h4 class="date">2025-08-08</h4>
+
+</div>
+
+
+<p>
+<button type="button" class="btn btn-default btn-workflowr btn-workflowr-report" data-toggle="collapse" data-target="#workflowr-report">
+<span class="glyphicon glyphicon-list" aria-hidden="true"></span>
+workflowr <span class="glyphicon glyphicon-exclamation-sign text-danger"
+aria-hidden="true"></span>
+</button>
+</p>
+<div id="workflowr-report" class="collapse">
+<ul class="nav nav-tabs">
+<li class="active">
+<a data-toggle="tab" href="#summary">Summary</a>
+</li>
+<li>
+<a data-toggle="tab" href="#checks"> Checks <span
+class="glyphicon glyphicon-exclamation-sign text-danger"
+aria-hidden="true"></span> </a>
+</li>
+<li>
+<a data-toggle="tab" href="#versions">Past versions</a>
+</li>
+</ul>
+<div class="tab-content">
+<div id="summary" class="tab-pane fade in active">
+<p>
+<strong>Last updated:</strong> 2026-03-30
+</p>
+<p>
+<strong>Checks:</strong> <span
+class="glyphicon glyphicon-ok text-success" aria-hidden="true"></span> 5
+<span class="glyphicon glyphicon-exclamation-sign text-danger"
+aria-hidden="true"></span> 1
+</p>
+<p>
+<strong>Knit directory:</strong> <code>msBayesImpute_project/</code>
+<span class="glyphicon glyphicon-question-sign" aria-hidden="true"
+title="This is the local directory in which the code in this file was executed.">
+</span>
+</p>
+<p>
+This reproducible <a href="https://rmarkdown.rstudio.com">R Markdown</a>
+analysis was created with <a
+  href="https://github.com/workflowr/workflowr">workflowr</a> (version
+1.7.2). The <em>Checks</em> tab describes the reproducibility checks
+that were applied when the results were created. The <em>Past
+versions</em> tab lists the development history.
+</p>
+<hr>
+</div>
+<div id="checks" class="tab-pane fade">
+<div id="workflowr-checks" class="panel-group">
+<div class="panel panel-default">
+<div class="panel-heading">
+<p class="panel-title">
+<a data-toggle="collapse" data-parent="#workflowr-checks" href="#strongEnvironmentstrongempty">
+<span class="glyphicon glyphicon-ok text-success"
+aria-hidden="true"></span> <strong>Environment:</strong> empty </a>
+</p>
+</div>
+<div id="strongEnvironmentstrongempty" class="panel-collapse collapse">
+<div class="panel-body">
+<p>Great job! The global environment was empty. Objects defined in the
+global environment can affect the analysis in your R Markdown file in
+unknown ways. For reproduciblity it’s best to always run the code in an
+empty environment.</p>
+</div>
+</div>
+</div>
+<div class="panel panel-default">
+<div class="panel-heading">
+<p class="panel-title">
+<a data-toggle="collapse" data-parent="#workflowr-checks" href="#strongSeedstrongcodesetseed20250902code">
+<span class="glyphicon glyphicon-ok text-success"
+aria-hidden="true"></span> <strong>Seed:</strong>
+<code>set.seed(20250902)</code> </a>
+</p>
+</div>
+<div id="strongSeedstrongcodesetseed20250902code"
+class="panel-collapse collapse">
+<div class="panel-body">
+<p>The command <code>set.seed(20250902)</code> was run prior to running
+the code in the R Markdown file. Setting a seed ensures that any results
+that rely on randomness, e.g. subsampling or permutations, are
+reproducible.</p>
+</div>
+</div>
+</div>
+<div class="panel panel-default">
+<div class="panel-heading">
+<p class="panel-title">
+<a data-toggle="collapse" data-parent="#workflowr-checks" href="#strongSessioninformationstrongrecorded">
+<span class="glyphicon glyphicon-ok text-success"
+aria-hidden="true"></span> <strong>Session information:</strong>
+recorded </a>
+</p>
+</div>
+<div id="strongSessioninformationstrongrecorded"
+class="panel-collapse collapse">
+<div class="panel-body">
+<p>Great job! Recording the operating system, R version, and package
+versions is critical for reproducibility.</p>
+</div>
+</div>
+</div>
+<div class="panel panel-default">
+<div class="panel-heading">
+<p class="panel-title">
+<a data-toggle="collapse" data-parent="#workflowr-checks" href="#strongCachestrongnone">
+<span class="glyphicon glyphicon-ok text-success"
+aria-hidden="true"></span> <strong>Cache:</strong> none </a>
+</p>
+</div>
+<div id="strongCachestrongnone" class="panel-collapse collapse">
+<div class="panel-body">
+<p>Nice! There were no cached chunks for this analysis, so you can be
+confident that you successfully produced the results during this
+run.</p>
+</div>
+</div>
+</div>
+<div class="panel panel-default">
+<div class="panel-heading">
+<p class="panel-title">
+<a data-toggle="collapse" data-parent="#workflowr-checks" href="#strongFilepathsstrongrelative">
+<span class="glyphicon glyphicon-ok text-success"
+aria-hidden="true"></span> <strong>File paths:</strong> relative </a>
+</p>
+</div>
+<div id="strongFilepathsstrongrelative" class="panel-collapse collapse">
+<div class="panel-body">
+<p>Great job! Using relative paths to the files within your workflowr
+project makes it easier to run your code on other machines.</p>
+</div>
+</div>
+</div>
+<div class="panel panel-default">
+<div class="panel-heading">
+<p class="panel-title">
+<a data-toggle="collapse" data-parent="#workflowr-checks" href="#strongRepositoryversionstrongnoversioncontrol">
+<span class="glyphicon glyphicon-exclamation-sign text-danger"
+aria-hidden="true"></span> <strong>Repository version:</strong> no
+version control </a>
+</p>
+</div>
+<div id="strongRepositoryversionstrongnoversioncontrol"
+class="panel-collapse collapse">
+<div class="panel-body">
+<p>Tracking code development and connecting the code version to the
+results is critical for reproducibility. To start using Git, open the
+Terminal and type <code>git init</code> in your project directory.</p>
+</div>
+</div>
+</div>
+</div>
+<hr>
+</div>
+<div id="versions" class="tab-pane fade">
+<p>
+This project is not being versioned with Git. To obtain the full
+reproducibility benefits of using workflowr, please see
+<code>?wflow_start</code>.
+</p>
+<hr>
+</div>
+</div>
+</div>
+<p>This script aimed at comparison of impute-first and normaliza-first
+strategy for each imputation tool in order to select the better one for
+subsequent benchmarking.</p>
+<pre class="r"><code>D &lt;- 5000 # feature/protein size
+K &lt;- 10 # latent factor number 
+N &lt;- 50 # sample size
+FEATURE_INTER &lt;- 20 # feature-wise intercept</code></pre>
+<div id="strategy" class="section level1">
+<h1>Strategy</h1>
+<pre class="r"><code># a function to calculate RMSD of missing values across all tools using synthetic data
+benchmark_rmsd &lt;- function(data_list, normalize = FALSE, tool_names) {
+  res &lt;- lapply(1:5, function(n) {
+    lapply(seq(10, 50, 20), function(rate) {
+      simuData &lt;- data_list[[n]][[paste0(&quot;simuData&quot;, rate)]]
+      X_miss &lt;- simuData$X_miss
+      X_miss &lt;- X_miss[rowSums(!is.na(X_miss)) &gt; 0, ]
+      X_complete &lt;- simuData$X_complete[rownames(X_miss), ]
+      if (normalize) X_complete &lt;- median_normalize(X_complete)
+      
+      # a missing mask
+      missMat &lt;- is.na(X_miss)
+      missMat[rowSums(!missMat) &lt;= 3, ] &lt;- FALSE
+
+      lapply(tool_names, function(tool) {
+        if (tool == &quot;missForest&quot;) {
+          X_miss &lt;- X_miss[rowSums(!is.na(X_miss)) &gt; 1, ]
+        } else if (tool == &quot;msImpute&quot;) {
+          X_miss &lt;- X_miss[rowSums(!is.na(X_miss)) &gt; 3, ]
+        }
+        X_complete &lt;- X_complete[rownames(X_miss), ]
+        missMat &lt;- missMat[rownames(X_miss), ]
+        
+        # impute
+        start_t &lt;- Sys.time()
+        data &lt;- perform_imputation(tool, X_miss, nPCs = 10, colmax = 0.85, method = &quot;v2-mnar&quot;, group = rep(1, 50))
+        consumed_time &lt;- Sys.time() - start_t
+        
+        # median normalize or not
+        if (normalize) data &lt;- median_normalize(data)
+        
+        tibble(
+          Method = tool,
+          RMSD = calcRMSD(X_complete[missMat], data[missMat]),
+          `Time (mins)` = round(as.numeric(consumed_time, units = &quot;secs&quot;) / 60, 1),
+          `Missing rate (%)` = rate,
+          rep = n
+        )
+      }) %&gt;% bind_rows()
+    }) %&gt;% bind_rows()
+  }) %&gt;% bind_rows()
+
+  return(res)
+}</code></pre>
+<pre class="r"><code># set a seed for reproducibility
+np$random$seed(as.integer(022024))
+
+# five simulations under three missing rates: 10%, 30% and 50%
+data_list &lt;- lapply(1:5, function(n) {
+  # generate complete data
+  geneData &lt;- genData(n_features = D, n_samples = N, n_factors = K, alpha_col = FEATURE_INTER)
+
+  # create missing rate = 10%
+  simuData10 &lt;- genProbMiss(geneData$data, rho = 13.9, zeta = 2, rho_sd = 2, zeta_sd = 1, model = &quot;perFeature&quot;)
+  # missing rate = 30%
+  simuData30 &lt;- genProbMiss(geneData$data, rho = 17.6, zeta = 2, rho_sd = 2, zeta_sd = 1, model = &quot;perFeature&quot;)
+  # missing rate = 50%
+  simuData50 &lt;- genProbMiss(geneData$data, rho = 20.2, zeta = 2, rho_sd = 2, zeta_sd = 1, model = &quot;perFeature&quot;)
+  list(
+    &quot;simuData10&quot; = simuData10,
+    &quot;simuData30&quot; = simuData30,
+    &quot;simuData50&quot; = simuData50
+  )
+})</code></pre>
+<p>Imputation by different methods with two strategies</p>
+<pre class="r"><code>tool_names &lt;- c(
+  &quot;msBayesImpute&quot;, &quot;PIMMS&quot;, &quot;MOFA2&quot;, &quot;BPCA&quot;,
+  &quot;KNN&quot;, &quot;QRILC&quot;, &quot;MinDet&quot;, &quot;Mean&quot;,
+  &quot;BPCA_python&quot;, &quot;DPC&quot;, &quot;missForest&quot;, &quot;msImpute&quot;
+)
+
+# impute
+rmsd_simu &lt;- benchmark_rmsd(data_list, normalize = TRUE, tool_names)</code></pre>
+<pre class="r"><code># normalize data
+data_list_norm &lt;- lapply(1:5, function(n) {
+  simuData_names &lt;- paste0(&quot;simuData&quot;, seq(10, 50, 20))
+  inner &lt;- lapply(simuData_names, function(simuData) {
+    simuData &lt;- data_list[[n]][[simuData]]
+    list(
+      X_miss = median_normalize(simuData$X_miss),
+      X_complete = median_normalize(simuData$X_complete)
+    )
+  })
+  names(inner) &lt;- paste0(&quot;simuData&quot;, seq(10, 50, 20))
+  inner
+})
+
+# impute
+rmsd_simu_norm &lt;- benchmark_rmsd(data_list_norm, normalize = FALSE, tool_names)</code></pre>
+<pre class="r"><code>rmsd_simu.missrate &lt;- bind_rows(
+  mutate(rmsd_simu, Strategy = &quot;Impute first&quot;),
+  mutate(rmsd_simu_norm, Strategy = &quot;Normalize first&quot;)
+)
+# write.csv(rmsd_simu.missrate, &quot;output/rmsd_simu.missrate.csv&quot;)</code></pre>
+<div id="supplementary-figure-3c" class="section level2">
+<h2>Supplementary Figure 3c</h2>
+<pre class="r"><code>rmsd_simu.missrate &lt;- read_csv(&quot;output/rmsd_simu.missrate.csv&quot;)[, -1]</code></pre>
+<pre><code>New names:
+Rows: 360 Columns: 7
+── Column specification
+──────────────────────────────────────────────────────── Delimiter: &quot;,&quot; chr
+(2): Method, Strategy dbl (5): ...1, RMSD, Time (mins), Missing rate (%), rep
+ℹ Use `spec()` to retrieve the full column specification for this data. ℹ
+Specify the column types or set `show_col_types = FALSE` to quiet this message.
+• `` -&gt; `...1`</code></pre>
+<pre class="r"><code># combine the results of all imputation methods from two strategy
+sum_strategy &lt;- rmsd_simu.missrate %&gt;%
+  group_by(Method, Strategy, `Missing rate (%)`) %&gt;%
+  summarise(mean = mean(RMSD), sd = sd(RMSD), n = length(rep), .groups = &quot;drop_last&quot;) %&gt;%
+  arrange(mean)
+
+# plot
+sum_strategy %&gt;%
+  mutate(
+    Method = factor(Method, levels = unique(sum_strategy$Method)),
+    `Missing rate (%)` = paste0(&quot;Data missing rate: &quot;, `Missing rate (%)`, &quot;%&quot;)
+  ) %&gt;%
+  ggplot(aes(x = Method, y = mean, fill = Strategy)) +
+  geom_bar(stat = &quot;identity&quot;, position = &quot;dodge2&quot;, width = 0.8) +
+  geom_errorbar(
+    aes(
+      x = Method,
+      ymin = mean - 1.96 * sd / (n^0.5),
+      ymax = mean + 1.96 * sd / (n^0.5)
+    ),
+    width = 0.5, colour = &quot;black&quot;,
+    alpha = 0.9,
+    size = 0.5,
+    position = position_dodge(width = 0.9)
+  ) +
+  facet_wrap(~`Missing rate (%)`) +
+  theme_bw() +
+  plot_theme +
+  theme(
+    strip.background = element_blank(),
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 12, angle = 60, hjust = 1),
+    legend.position = &quot;top&quot;,
+  ) +
+  labs(y = &quot;RMSD&quot;) +
+  scale_fill_manual(values = c(&quot;Impute first&quot; = &quot;#B2B0D4&quot;, &quot;Normalize first&quot; = &quot;#5B7E8F&quot;))</code></pre>
+<pre><code>Warning: Using `size` aesthetic for lines was deprecated in ggplot2 3.4.0.
+ℹ Please use `linewidth` instead.
+This warning is displayed once per session.
+Call `lifecycle::last_lifecycle_warnings()` to see where this warning was
+generated.</code></pre>
+<p><img src="figure/1.2_syntheticData_strategy_benchmark.Rmd/strategy%20figure-1.png" alt="" width="2700" style="display: block; margin: auto;" /></p>
+<p>Table</p>
+<pre class="r"><code># instead of figure above, build a table to observe the accuracy and 95% confidence interval
+showTab &lt;- rmsd_simu.missrate %&gt;%
+  mutate(
+    Method = factor(Method, levels = unique(sum_strategy$Method)),
+    `Missing rate (%)` = paste0(`Missing rate (%)`, &quot;%&quot;)
+  ) %&gt;%
+  group_by(Method, Strategy, `Missing rate (%)`) %&gt;%
+  summarise(
+    RMSD = sprintf(&quot;%.2f ± %.2f&quot;, mean(RMSD), 1.96 * sd(RMSD) / (5^0.5)),
+    `Time (mins)` = sprintf(
+      &quot;%.2f ± %.2f&quot;, mean(`Time (mins)`),
+      1.96 * sd(`Time (mins)`) / (5^0.5)
+    ),
+    .groups = &quot;drop&quot;
+  ) %&gt;%
+  pivot_wider(
+    names_from = c(Strategy, `Missing rate (%)`),
+    values_from = c(RMSD, `Time (mins)`),
+    names_glue = &quot;{Strategy}_{`Missing rate (%)`}_{.value}&quot;
+  ) %&gt;%
+  select(c(&quot;Method&quot;, sort(colnames(.)[-1])))
+
+ft &lt;- showTab %&gt;%
+  flextable() %&gt;%
+  delete_part(part = &quot;header&quot;) %&gt;%
+  add_header_row(
+    values = c(&quot;Metric&quot;, rep(c(&quot;RMSD&quot;, &quot;Time &quot;), 6)),
+    colwidths = rep(1, 13)
+  ) %&gt;%
+  add_header_row(
+    values = c(&quot;Missing Rate&quot;, c(&quot;10%&quot;, &quot;30%&quot;, &quot;50%&quot;, &quot;10%&quot;, &quot;30%&quot;, &quot;50%&quot;)),
+    colwidths = c(1, rep(2, 6))
+  ) %&gt;%
+  add_header_row(
+    values = c(&quot;Strategy&quot;, &quot;Impute first&quot;, &quot;Normalize first&quot;),
+    colwidths = c(1, 6, 6)
+  ) %&gt;%
+  # merge_v(j = 1, part = &quot;header&quot;) %&gt;%
+  bold(part = &quot;header&quot;) %&gt;%
+  align(align = &quot;center&quot;, part = &quot;all&quot;) %&gt;%
+  hline(i = 1:3, part = &quot;header&quot;, border = officer::fp_border(color = &quot;black&quot;, width = 1)) %&gt;%
+  vline(j = c(1, 3, 5, 7, 9, 11), border = officer::fp_border(color = &quot;black&quot;, width = 1)) %&gt;%
+  bold(i = c(1, 6, 12), j = c(2, 4, 6), bold = TRUE) %&gt;%
+  bold(i = c(2, 3, 8, 10, 11), j = c(4, 6, 8), bold = TRUE) %&gt;%
+  bold(i = c(4), j = c(6, 8, 10), bold = TRUE) %&gt;%
+  bold(i = c(5, 7, 9), j = c(8, 10, 12), bold = TRUE) %&gt;%
+  fontsize(j = 2:13, size = 8) %&gt;%
+  # width(j = 2:13, width = 6) %&gt;% 
+  autofit()
+
+ft</code></pre>
+<div class="tabwid"><style>.cl-9a8e7e48{}.cl-9a892952{font-family:'Helvetica';font-size:11pt;font-weight:bold;font-style:normal;text-decoration:none;color:rgba(0, 0, 0, 1.00);background-color:transparent;}.cl-9a892966{font-family:'Helvetica';font-size:11pt;font-weight:normal;font-style:normal;text-decoration:none;color:rgba(0, 0, 0, 1.00);background-color:transparent;}.cl-9a892970{font-family:'Helvetica';font-size:8pt;font-weight:bold;font-style:normal;text-decoration:none;color:rgba(0, 0, 0, 1.00);background-color:transparent;}.cl-9a892971{font-family:'Helvetica';font-size:8pt;font-weight:normal;font-style:normal;text-decoration:none;color:rgba(0, 0, 0, 1.00);background-color:transparent;}.cl-9a8b1988{margin:0;text-align:center;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);padding-bottom:5pt;padding-top:5pt;padding-left:5pt;padding-right:5pt;line-height: 1;background-color:transparent;}.cl-9a8b3364{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(255, 255, 255, 0.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b336e{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(255, 255, 255, 0.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b336f{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(255, 255, 255, 0.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3370{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(255, 255, 255, 0.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(255, 255, 255, 0.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3378{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(255, 255, 255, 0.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 0 solid rgba(255, 255, 255, 0.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3379{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3382{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3383{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3384{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(255, 255, 255, 0.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b338c{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 0 solid rgba(255, 255, 255, 0.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b338d{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3396{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(255, 255, 255, 0.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3397{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3398{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1pt solid rgba(0, 0, 0, 1.00);border-top: 1pt solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(255, 255, 255, 0.00);border-right: 0 solid rgba(255, 255, 255, 0.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33a0{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33a1{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33aa{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33ab{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33b4{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33b5{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33b6{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33be{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33bf{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33c0{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33c1{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33c8{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33c9{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33d2{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33d3{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33dc{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33dd{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33de{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33e6{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33e7{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33f0{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33f1{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33fa{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b33fb{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3404{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3418{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3422{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3423{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3424{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b342c{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b342d{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b342e{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 0 solid rgba(0, 0, 0, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3436{width:1.381in;background-color:transparent;vertical-align: middle;border-bottom: 1.5pt solid rgba(102, 102, 102, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3437{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1.5pt solid rgba(102, 102, 102, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 1pt solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3438{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1.5pt solid rgba(102, 102, 102, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 1pt solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}.cl-9a8b3440{width:0.84in;background-color:transparent;vertical-align: middle;border-bottom: 1.5pt solid rgba(102, 102, 102, 1.00);border-top: 0 solid rgba(0, 0, 0, 1.00);border-left: 0 solid rgba(0, 0, 0, 1.00);border-right: 0 solid rgba(0, 0, 0, 1.00);margin-bottom:0;margin-top:0;margin-left:0;margin-right:0;}</style><table data-quarto-disable-processing='true' class='cl-9a8e7e48'><thead><tr style="overflow-wrap:break-word;"><th class="cl-9a8b3364"><p class="cl-9a8b1988"><span class="cl-9a892952">Strategy</span></p></th><th  colspan="6"class="cl-9a8b336e"><p class="cl-9a8b1988"><span class="cl-9a892952">Impute first</span></p></th><th  colspan="6"class="cl-9a8b3370"><p class="cl-9a8b1988"><span class="cl-9a892952">Normalize first</span></p></th></tr><tr style="overflow-wrap:break-word;"><th class="cl-9a8b3379"><p class="cl-9a8b1988"><span class="cl-9a892952">Missing Rate</span></p></th><th  colspan="2"class="cl-9a8b3382"><p class="cl-9a8b1988"><span class="cl-9a892952">10%</span></p></th><th  colspan="2"class="cl-9a8b3382"><p class="cl-9a8b1988"><span class="cl-9a892952">30%</span></p></th><th  colspan="2"class="cl-9a8b3382"><p class="cl-9a8b1988"><span class="cl-9a892952">50%</span></p></th><th  colspan="2"class="cl-9a8b3382"><p class="cl-9a8b1988"><span class="cl-9a892952">10%</span></p></th><th  colspan="2"class="cl-9a8b3382"><p class="cl-9a8b1988"><span class="cl-9a892952">30%</span></p></th><th  colspan="2"class="cl-9a8b3384"><p class="cl-9a8b1988"><span class="cl-9a892952">50%</span></p></th></tr><tr style="overflow-wrap:break-word;"><th class="cl-9a8b338d"><p class="cl-9a8b1988"><span class="cl-9a892952">Metric</span></p></th><th class="cl-9a8b3396"><p class="cl-9a8b1988"><span class="cl-9a892952">RMSD</span></p></th><th class="cl-9a8b3397"><p class="cl-9a8b1988"><span class="cl-9a892952">Time </span></p></th><th class="cl-9a8b3396"><p class="cl-9a8b1988"><span class="cl-9a892952">RMSD</span></p></th><th class="cl-9a8b3397"><p class="cl-9a8b1988"><span class="cl-9a892952">Time </span></p></th><th class="cl-9a8b3396"><p class="cl-9a8b1988"><span class="cl-9a892952">RMSD</span></p></th><th class="cl-9a8b3397"><p class="cl-9a8b1988"><span class="cl-9a892952">Time </span></p></th><th class="cl-9a8b3396"><p class="cl-9a8b1988"><span class="cl-9a892952">RMSD</span></p></th><th class="cl-9a8b3397"><p class="cl-9a8b1988"><span class="cl-9a892952">Time </span></p></th><th class="cl-9a8b3396"><p class="cl-9a8b1988"><span class="cl-9a892952">RMSD</span></p></th><th class="cl-9a8b3397"><p class="cl-9a8b1988"><span class="cl-9a892952">Time </span></p></th><th class="cl-9a8b3396"><p class="cl-9a8b1988"><span class="cl-9a892952">RMSD</span></p></th><th class="cl-9a8b3398"><p class="cl-9a8b1988"><span class="cl-9a892952">Time </span></p></th></tr></thead><tbody><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33a0"><p class="cl-9a8b1988"><span class="cl-9a892966">msBayesImpute</span></p></td><td class="cl-9a8b33a1"><p class="cl-9a8b1988"><span class="cl-9a892970">2.15 ± 0.20</span></p></td><td class="cl-9a8b33aa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.90 ± 0.22</span></p></td><td class="cl-9a8b33a1"><p class="cl-9a8b1988"><span class="cl-9a892970">1.99 ± 0.08</span></p></td><td class="cl-9a8b33aa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.92 ± 0.20</span></p></td><td class="cl-9a8b33a1"><p class="cl-9a8b1988"><span class="cl-9a892970">2.26 ± 0.12</span></p></td><td class="cl-9a8b33aa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.72 ± 0.13</span></p></td><td class="cl-9a8b33a1"><p class="cl-9a8b1988"><span class="cl-9a892971">2.17 ± 0.21</span></p></td><td class="cl-9a8b33aa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.68 ± 0.13</span></p></td><td class="cl-9a8b33a1"><p class="cl-9a8b1988"><span class="cl-9a892971">2.14 ± 0.09</span></p></td><td class="cl-9a8b33aa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.90 ± 0.20</span></p></td><td class="cl-9a8b33a1"><p class="cl-9a8b1988"><span class="cl-9a892971">2.39 ± 0.14</span></p></td><td class="cl-9a8b33ab"><p class="cl-9a8b1988"><span class="cl-9a892971">0.68 ± 0.07</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33b4"><p class="cl-9a8b1988"><span class="cl-9a892966">DPC</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892971">3.80 ± 0.08</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.00</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892970">3.32 ± 0.06</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.00</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892970">3.09 ± 0.05</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.00</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892970">3.70 ± 0.08</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.00</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892971">3.33 ± 0.07</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.00</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892971">3.16 ± 0.07</span></p></td><td class="cl-9a8b33be"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33bf"><p class="cl-9a8b1988"><span class="cl-9a892966">MinDet</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892971">3.39 ± 0.06</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892970">3.28 ± 0.03</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892970">3.21 ± 0.04</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892970">3.35 ± 0.05</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892971">3.35 ± 0.03</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892971">3.42 ± 0.04</span></p></td><td class="cl-9a8b33c8"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33c9"><p class="cl-9a8b1988"><span class="cl-9a892966">msImpute</span></p></td><td class="cl-9a8b33d2"><p class="cl-9a8b1988"><span class="cl-9a892971">3.89 ± 0.19</span></p></td><td class="cl-9a8b33d3"><p class="cl-9a8b1988"><span class="cl-9a892971">0.20 ± 0.00</span></p></td><td class="cl-9a8b33d2"><p class="cl-9a8b1988"><span class="cl-9a892971">3.79 ± 0.15</span></p></td><td class="cl-9a8b33d3"><p class="cl-9a8b1988"><span class="cl-9a892971">0.42 ± 0.04</span></p></td><td class="cl-9a8b33d2"><p class="cl-9a8b1988"><span class="cl-9a892970">5.35 ± 0.15</span></p></td><td class="cl-9a8b33d3"><p class="cl-9a8b1988"><span class="cl-9a892971">0.50 ± 0.00</span></p></td><td class="cl-9a8b33d2"><p class="cl-9a8b1988"><span class="cl-9a892970">3.74 ± 0.17</span></p></td><td class="cl-9a8b33d3"><p class="cl-9a8b1988"><span class="cl-9a892971">0.20 ± 0.00</span></p></td><td class="cl-9a8b33d2"><p class="cl-9a8b1988"><span class="cl-9a892970">3.47 ± 0.12</span></p></td><td class="cl-9a8b33d3"><p class="cl-9a8b1988"><span class="cl-9a892971">0.42 ± 0.04</span></p></td><td class="cl-9a8b33d2"><p class="cl-9a8b1988"><span class="cl-9a892971">6.90 ± 0.42</span></p></td><td class="cl-9a8b33dc"><p class="cl-9a8b1988"><span class="cl-9a892971">0.50 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33dd"><p class="cl-9a8b1988"><span class="cl-9a892966">PIMMS</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892971">3.75 ± 0.25</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.20 ± 0.00</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892971">4.23 ± 0.20</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.20 ± 0.00</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892971">4.91 ± 0.15</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.20 ± 0.00</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892970">3.55 ± 0.28</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.20 ± 0.00</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892970">3.87 ± 0.21</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.20 ± 0.00</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892970">4.77 ± 0.17</span></p></td><td class="cl-9a8b33e7"><p class="cl-9a8b1988"><span class="cl-9a892971">0.20 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33dd"><p class="cl-9a8b1988"><span class="cl-9a892966">MOFA2</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892970">3.69 ± 0.14</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892970">3.62 ± 0.20</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.06</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892970">4.38 ± 0.18</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.00</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892971">3.87 ± 0.18</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892971">4.55 ± 0.20</span></p></td><td class="cl-9a8b33e6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.08 ± 0.04</span></p></td><td class="cl-9a8b33de"><p class="cl-9a8b1988"><span class="cl-9a892971">5.16 ± 0.37</span></p></td><td class="cl-9a8b33e7"><p class="cl-9a8b1988"><span class="cl-9a892971">0.10 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33f0"><p class="cl-9a8b1988"><span class="cl-9a892966">QRILC</span></p></td><td class="cl-9a8b33f1"><p class="cl-9a8b1988"><span class="cl-9a892971">4.22 ± 0.08</span></p></td><td class="cl-9a8b33fa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33f1"><p class="cl-9a8b1988"><span class="cl-9a892971">4.76 ± 0.05</span></p></td><td class="cl-9a8b33fa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33f1"><p class="cl-9a8b1988"><span class="cl-9a892971">5.80 ± 0.06</span></p></td><td class="cl-9a8b33fa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33f1"><p class="cl-9a8b1988"><span class="cl-9a892970">4.15 ± 0.06</span></p></td><td class="cl-9a8b33fa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33f1"><p class="cl-9a8b1988"><span class="cl-9a892970">4.68 ± 0.04</span></p></td><td class="cl-9a8b33fa"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33f1"><p class="cl-9a8b1988"><span class="cl-9a892970">5.68 ± 0.05</span></p></td><td class="cl-9a8b33fb"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b3404"><p class="cl-9a8b1988"><span class="cl-9a892966">KNN</span></p></td><td class="cl-9a8b3418"><p class="cl-9a8b1988"><span class="cl-9a892971">4.66 ± 0.06</span></p></td><td class="cl-9a8b3422"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b3418"><p class="cl-9a8b1988"><span class="cl-9a892970">5.22 ± 0.14</span></p></td><td class="cl-9a8b3422"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b3418"><p class="cl-9a8b1988"><span class="cl-9a892970">5.63 ± 0.14</span></p></td><td class="cl-9a8b3422"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b3418"><p class="cl-9a8b1988"><span class="cl-9a892970">4.58 ± 0.07</span></p></td><td class="cl-9a8b3422"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b3418"><p class="cl-9a8b1988"><span class="cl-9a892971">5.29 ± 0.14</span></p></td><td class="cl-9a8b3422"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b3418"><p class="cl-9a8b1988"><span class="cl-9a892971">5.80 ± 0.13</span></p></td><td class="cl-9a8b3423"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b3424"><p class="cl-9a8b1988"><span class="cl-9a892966">missForest</span></p></td><td class="cl-9a8b342c"><p class="cl-9a8b1988"><span class="cl-9a892971">5.07 ± 0.17</span></p></td><td class="cl-9a8b342d"><p class="cl-9a8b1988"><span class="cl-9a892971">5.98 ± 1.97</span></p></td><td class="cl-9a8b342c"><p class="cl-9a8b1988"><span class="cl-9a892971">5.11 ± 0.17</span></p></td><td class="cl-9a8b342d"><p class="cl-9a8b1988"><span class="cl-9a892971">7.32 ± 1.33</span></p></td><td class="cl-9a8b342c"><p class="cl-9a8b1988"><span class="cl-9a892971">5.43 ± 0.18</span></p></td><td class="cl-9a8b342d"><p class="cl-9a8b1988"><span class="cl-9a892971">6.46 ± 0.83</span></p></td><td class="cl-9a8b342c"><p class="cl-9a8b1988"><span class="cl-9a892970">4.76 ± 0.18</span></p></td><td class="cl-9a8b342d"><p class="cl-9a8b1988"><span class="cl-9a892971">4.82 ± 0.07</span></p></td><td class="cl-9a8b342c"><p class="cl-9a8b1988"><span class="cl-9a892970">4.91 ± 0.16</span></p></td><td class="cl-9a8b342d"><p class="cl-9a8b1988"><span class="cl-9a892971">6.78 ± 1.60</span></p></td><td class="cl-9a8b342c"><p class="cl-9a8b1988"><span class="cl-9a892970">5.33 ± 0.18</span></p></td><td class="cl-9a8b342e"><p class="cl-9a8b1988"><span class="cl-9a892971">5.52 ± 0.40</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33b4"><p class="cl-9a8b1988"><span class="cl-9a892966">BPCA</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892971">5.39 ± 0.28</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.62 ± 0.04</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892970">5.74 ± 0.20</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.60 ± 0.00</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892970">5.84 ± 0.19</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.72 ± 0.04</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892970">4.82 ± 0.22</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.60 ± 0.00</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892971">5.78 ± 0.21</span></p></td><td class="cl-9a8b33b6"><p class="cl-9a8b1988"><span class="cl-9a892971">0.60 ± 0.00</span></p></td><td class="cl-9a8b33b5"><p class="cl-9a8b1988"><span class="cl-9a892971">5.85 ± 0.21</span></p></td><td class="cl-9a8b33be"><p class="cl-9a8b1988"><span class="cl-9a892971">0.70 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b33bf"><p class="cl-9a8b1988"><span class="cl-9a892966">Mean</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892971">6.25 ± 0.22</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892970">5.74 ± 0.20</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892970">5.84 ± 0.19</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892970">6.22 ± 0.24</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892971">5.78 ± 0.21</span></p></td><td class="cl-9a8b33c1"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td><td class="cl-9a8b33c0"><p class="cl-9a8b1988"><span class="cl-9a892971">5.85 ± 0.21</span></p></td><td class="cl-9a8b33c8"><p class="cl-9a8b1988"><span class="cl-9a892971">0.00 ± 0.00</span></p></td></tr><tr style="overflow-wrap:break-word;"><td class="cl-9a8b3436"><p class="cl-9a8b1988"><span class="cl-9a892966">BPCA_python</span></p></td><td class="cl-9a8b3437"><p class="cl-9a8b1988"><span class="cl-9a892970">6.21 ± 0.23</span></p></td><td class="cl-9a8b3438"><p class="cl-9a8b1988"><span class="cl-9a892971">0.50 ± 0.00</span></p></td><td class="cl-9a8b3437"><p class="cl-9a8b1988"><span class="cl-9a892970">5.76 ± 0.20</span></p></td><td class="cl-9a8b3438"><p class="cl-9a8b1988"><span class="cl-9a892971">0.50 ± 0.00</span></p></td><td class="cl-9a8b3437"><p class="cl-9a8b1988"><span class="cl-9a892970">5.84 ± 0.19</span></p></td><td class="cl-9a8b3438"><p class="cl-9a8b1988"><span class="cl-9a892971">0.62 ± 0.04</span></p></td><td class="cl-9a8b3437"><p class="cl-9a8b1988"><span class="cl-9a892971">6.22 ± 0.24</span></p></td><td class="cl-9a8b3438"><p class="cl-9a8b1988"><span class="cl-9a892971">0.50 ± 0.00</span></p></td><td class="cl-9a8b3437"><p class="cl-9a8b1988"><span class="cl-9a892971">5.78 ± 0.21</span></p></td><td class="cl-9a8b3438"><p class="cl-9a8b1988"><span class="cl-9a892971">0.50 ± 0.00</span></p></td><td class="cl-9a8b3437"><p class="cl-9a8b1988"><span class="cl-9a892971">5.85 ± 0.21</span></p></td><td class="cl-9a8b3440"><p class="cl-9a8b1988"><span class="cl-9a892971">0.60 ± 0.00</span></p></td></tr></tbody></table></div>
+<pre class="r"><code># save_as_docx(set_table_properties(ft, layout = &quot;autofit&quot;, width = 1),
+#              path = &quot;../docs/figure/1.2_syntheticData_strategy_benchmark.Rmd/strategy.docx&quot;)</code></pre>
+<p><strong>Conclusion</strong>: missForest, PIMMS, BPCA and QRILC are
+advantagouse in “normalize first”; Others are advantageous in “impute
+first”</p>
+</div>
+</div>
+<div id="benchmark" class="section level1">
+<h1>Benchmark</h1>
+<div id="figure-2d" class="section level2">
+<h2>Figure 2d</h2>
+<pre class="r"><code># select the result of each method based on the conclusion above
+select_res &lt;- rmsd_simu.missrate[rmsd_simu.missrate$Strategy == &quot;Impute first&quot; &amp;
+  rmsd_simu.missrate$Method %in% impute_first_tools, ] %&gt;%
+  bind_rows(rmsd_simu.missrate[rmsd_simu.missrate$Strategy == &quot;Normalize first&quot; &amp;
+    rmsd_simu.missrate$Method %in% c(normalize_first_tools, &quot;BPCA_python&quot;), ])
+ordered_method &lt;- select_res %&gt;%
+  group_by(Method) %&gt;%
+  summarise(mean = mean(RMSD), .groups = &quot;drop&quot;) %&gt;%
+  arrange(mean) %&gt;%
+  pull(Method)
+
+# plot
+select_res %&gt;%
+  select(-Strategy) %&gt;%
+  pivot_longer(-c(Method, `Missing rate (%)`, rep), values_to = &quot;Value&quot;, names_to = &quot;Group&quot;) %&gt;%
+  mutate(Method = factor(Method, levels = ordered_method)) %&gt;%
+  group_by(Method) %&gt;%
+  arrange(desc(`Missing rate (%)`)) %&gt;%
+  mutate(`Missing rate (%)` = factor(`Missing rate (%)`, levels = c(10, 30, 50))) %&gt;%
+  ungroup() %&gt;%
+  group_by(Method, `Missing rate (%)`, Group) %&gt;%
+  summarise(
+    mean = round(mean(Value), 1), sd = round(sd(Value), 1),
+    n = length(Value), .groups = &quot;drop&quot;
+  ) %&gt;%
+  ggplot(aes(x = Method, y = mean, fill = `Missing rate (%)`, label = mean)) +
+  geom_bar(stat = &quot;identity&quot;, position = &quot;dodge2&quot;, width = 0.8) +
+  # geom_text(position = position_dodge2(width = 0.9), hjust = -.5, vjust = 0.5, size = 4) +
+  geom_errorbar(
+    aes(
+      x = Method,
+      ymin = mean - 1.96 * sd / (n^0.5),
+      ymax = mean + 1.96 * sd / (n^0.5)
+    ),
+    width = 0.4,
+    colour = &quot;black&quot;,
+    alpha = 0.9,
+    size = 0.5,
+    position = position_dodge(width = 0.9)
+  ) +
+  facet_wrap(~Group, nrow = 1, scales = &quot;free_x&quot;) +
+  theme_bw() +
+  plot_theme2 +
+  theme(
+    panel.grid = element_blank(),
+    strip.background = element_blank(),
+    axis.title = element_blank(),
+    legend.position = &quot;bottom&quot;
+  ) +
+  scale_fill_manual(values = c(&quot;#F7EBD9&quot;, &quot;#DCE0D9&quot;, &quot;#EDD7C3&quot;)) +
+  scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.3))) +
+  coord_flip() +
+  ggh4x::facetted_pos_scales(
+    y = list(
+      Group == &quot;Time(mins)&quot; ~ scale_y_continuous(breaks = seq(0, 8, 2))
+    ),
+    x = list(Group == &quot;Time(mins)&quot; ~ scale_x_discrete())
+  )</code></pre>
+<pre><code>Warning: Attempting to add facetted y scales, while y scales are not free.
+ℹ Try adding `scales = &quot;free_y&quot;` to the facet.</code></pre>
+<p><img src="figure/1.2_syntheticData_strategy_benchmark.Rmd/RMSD&Time%20plot-1.png" alt="" width="1800" style="display: block; margin: auto;" /></p>
+</div>
+</div>
+<div id="the-reliability-of-msbayesimpute-based-on-missing-rates"
+class="section level1">
+<h1>The reliability of msBayesImpute based on missing rates</h1>
+<p>Test msBayesImpute at missing rates ranging from 10-90%</p>
+<pre class="r"><code># generate complete data
+geneData &lt;- genData(n_features = D, n_samples = 50, n_factors = K, alpha_col = FEATURE_INTER, seed = 190226)
+
+# generate missing values
+data_list2 &lt;- lapply(c(13.9, 16, 17.6, 18.9, 20.2, 21.5, 22.9, 24.7, 27.8), function(rho) {
+  genProbMiss(geneData$data, rho = rho, zeta = 2, rho_sd = 2, zeta_sd = 1, model = &quot;perFeature&quot;)
+})
+names(data_list2) &lt;- paste0(&quot;simuData&quot;, 10 * (1:9))
+
+# calculate protein-wise and overall errors between msBayesImpute-imputed and true values
+protein_errors &lt;- lapply(10 * (1:9), function(rate) {
+  simuData &lt;- data_list2[[paste0(&quot;simuData&quot;, rate)]]
+  X_miss &lt;- simuData$X_miss
+  X_miss &lt;- X_miss[rowSums(!is.na(X_miss)) &gt; 0, ]
+  X_complete &lt;- simuData$X_complete[rownames(X_miss), ]
+  missMat &lt;- is.na(X_miss)
+
+  data &lt;- perform_imputation(c(&quot;msBayesImpute&quot;), X_miss)
+
+  tibble(
+    overallRMSD = calcRMSD(data[missMat], X_complete[missMat]),
+    RMSD = sapply(
+      1:nrow(X_miss),
+      function(index) {
+        calcRMSD(
+          X_complete[index, ][missMat[index, ]],
+          data[index, ][missMat[index, ]]
+        )
+      }
+    ),
+    `Protein-wise missing rate` = rowSums(missMat) / ncol(missMat),
+    `Data missing rate (%)` = rate
+  )
+}) %&gt;% bind_rows()
+# write.csv(protein_errors, &quot;output/protein_simu.csv&quot;)</code></pre>
+<div id="supplementary-figure-1e" class="section level2">
+<h2>Supplementary Figure 1e</h2>
+<pre class="r"><code>protein_errors &lt;- read_csv(&quot;output/protein_simu.csv&quot;)[-1]</code></pre>
+<pre><code>New names:
+Rows: 42562 Columns: 5
+── Column specification
+──────────────────────────────────────────────────────── Delimiter: &quot;,&quot; dbl
+(5): ...1, overallRMSD, RMSD, Protein-wise missing rate, Data missing ra...
+ℹ Use `spec()` to retrieve the full column specification for this data. ℹ
+Specify the column types or set `show_col_types = FALSE` to quiet this message.
+• `` -&gt; `...1`</code></pre>
+<pre class="r"><code>protein_errors %&gt;%
+  distinct(overallRMSD, .keep_all = TRUE) %&gt;%
+  select(overallRMSD, `Data missing rate (%)`) %&gt;%
+  mutate(RMSD = overallRMSD) %&gt;%
+  ggplot(aes(x = `Data missing rate (%)`, y = RMSD)) +
+  geom_point() +
+  geom_line() +
+  geom_vline(xintercept = 70, linetype = &quot;dashed&quot;, color = &quot;red&quot;) +
+  annotate(&quot;text&quot;, x = 40, y = 3.5, label = &quot;70%\nthe threshold of\nreliable missing rate&quot;, size = 4) +
+  theme_bw() +
+  plot_theme +
+  ylim(1, 4) +
+  scale_x_continuous(breaks = c(30, 60, 90))</code></pre>
+<p><img src="figure/1.2_syntheticData_strategy_benchmark.Rmd/missing%20sensitivity%20plot-1.png" alt="" width="900" style="display: block; margin: auto;" /></p>
+<pre class="r"><code># p1 &lt;- protein_errors %&gt;%
+#   filter(!is.na(RMSD)) %&gt;%
+#   mutate(`Data missing rate (%)` = paste0(&quot;Data missing rate: &quot;, `Data missing rate (%)`, &quot;%&quot;)) %&gt;%
+#   ggplot(aes(x = `Protein-wise missing rate`, y = RMSD)) +
+#   geom_point(alpha = 0.1) +
+#   geom_smooth(method = &quot;loess&quot;) +
+#   theme_bw() +
+#   plot_theme +
+#   theme(
+#     panel.spacing.x = unit(0.5, &quot;cm&quot;),
+#     strip.text = element_text(size = 10),
+#     axis.text = element_text(size = 10)
+#   ) +
+#   facet_wrap(~`Data missing rate (%)`)
+# 
+# miss_cutoff &lt;- lapply(seq(0, 1, 0.01), function(cutoff) {
+#   protein_errors %&gt;%
+#     filter(!is.na(RMSD)) %&gt;%
+#     mutate(`Data missing rate (%)` = factor(`Data missing rate (%)`, levels = 10 * (1:9))) %&gt;%
+#     group_by(`Data missing rate (%)`) %&gt;%
+#     arrange(`Protein-wise missing rate`) %&gt;%
+#     filter(`Protein-wise missing rate` &lt;= cutoff) %&gt;%
+#     summarise(`Average protein-wise RMSD` = mean(RMSD)) %&gt;%
+#     ungroup() %&gt;%
+#     mutate(`Allowed protein-wise missing rate` = cutoff)
+# }) %&gt;% bind_rows()
+# 
+# p2 &lt;- miss_cutoff %&gt;%
+#   mutate(`Data missing rate (%)` = paste0(&quot;Data missing rate: &quot;, `Data missing rate (%)`, &quot;%&quot;)) %&gt;%
+#   ggplot(aes(x = `Allowed protein-wise missing rate`, y = `Average protein-wise RMSD`)) +
+#   geom_line() +
+#   facet_wrap(~`Data missing rate (%)`, scales = &quot;free&quot;) +
+#   theme_bw() +
+#   plot_theme +
+#   theme(
+#     strip.background = element_blank(),
+#     strip.text = element_text(size = 10),
+#     axis.text = element_text(size = 10)
+#   )
+# 
+# cowplot::plot_grid(p1, p2, ncol = 1, labels = c(&quot;a&quot;, &quot;&quot;, &quot;b&quot;), rel_widths = c(1, 1))</code></pre>
+<br>
+<p>
+<button type="button" class="btn btn-default btn-workflowr btn-workflowr-sessioninfo" data-toggle="collapse" data-target="#workflowr-sessioninfo" style="display: block;">
+<span class="glyphicon glyphicon-wrench" aria-hidden="true"></span>
+Session information
+</button>
+</p>
+<div id="workflowr-sessioninfo" class="collapse">
+<pre class="r"><code>sessionInfo()</code></pre>
+<pre><code>R version 4.5.2 (2025-10-31)
+Platform: aarch64-apple-darwin20
+Running under: macOS Sequoia 15.6.1
+
+Matrix products: default
+BLAS:   /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib 
+LAPACK: /Library/Frameworks/R.framework/Versions/4.5-arm64/Resources/lib/libRlapack.dylib;  LAPACK version 3.12.1
+
+locale:
+[1] en_US.UTF-8/en_US.UTF-8/en_US.UTF-8/C/en_US.UTF-8/en_US.UTF-8
+
+time zone: Europe/Berlin
+tzcode source: internal
+
+attached base packages:
+[1] stats     graphics  grDevices utils     datasets  methods   base     
+
+other attached packages:
+ [1] flextable_0.9.11    lubridate_1.9.5     forcats_1.0.1      
+ [4] stringr_1.6.0       dplyr_1.2.0         purrr_1.2.1        
+ [7] readr_2.2.0         tidyr_1.3.2         tibble_3.3.1       
+[10] ggplot2_4.0.2       tidyverse_2.0.0     msBayesImpute_0.2.0
+[13] reticulate_1.45.0  
+
+loaded via a namespace (and not attached):
+ [1] gtable_0.3.6            xfun_0.56               bslib_0.10.0           
+ [4] lattice_0.22-9          tzdb_0.5.0              vctrs_0.7.1            
+ [7] tools_4.5.2             generics_0.1.4          parallel_4.5.2         
+[10] pkgconfig_2.0.3         Matrix_1.7-4            data.table_1.18.2.1    
+[13] RColorBrewer_1.1-3      S7_0.2.1                uuid_1.2-2             
+[16] lifecycle_1.0.5         compiler_4.5.2          farver_2.1.2           
+[19] git2r_0.36.2            textshaping_1.0.4       ggsci_4.2.0            
+[22] httpuv_1.6.16           fontquiver_0.2.1        fontLiberation_0.1.0   
+[25] htmltools_0.5.9         sass_0.4.10             yaml_2.3.12            
+[28] crayon_1.5.3            later_1.4.7             pillar_1.11.1          
+[31] jquerylib_0.1.4         openssl_2.3.4           cachem_1.1.0           
+[34] fontBitstreamVera_0.1.1 ggh4x_0.3.1             zip_2.3.3              
+[37] tidyselect_1.2.1        digest_0.6.39           stringi_1.8.7          
+[40] labeling_0.4.3          rprojroot_2.1.1         fastmap_1.2.0          
+[43] grid_4.5.2              here_1.0.2              cli_3.6.5              
+[46] magrittr_2.0.4          patchwork_1.3.2         withr_3.0.2            
+[49] gdtools_0.5.0           scales_1.4.0            promises_1.5.0         
+[52] bit64_4.6.0-1           timechange_0.4.0        rmarkdown_2.30         
+[55] officer_0.7.3           bit_4.6.0               otel_0.2.0             
+[58] workflowr_1.7.2         ragg_1.5.0              askpass_1.2.1          
+[61] png_0.1-8               hms_1.1.4               evaluate_1.0.5         
+[64] knitr_1.51              rlang_1.1.7             Rcpp_1.1.1             
+[67] glue_1.8.0              xml2_1.5.2              vroom_1.7.0            
+[70] rstudioapi_0.18.0       jsonlite_2.0.0          R6_2.6.1               
+[73] systemfonts_1.3.1       fs_1.6.6               </code></pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+
+<!-- Adjust MathJax settings so that all math formulae are shown using
+TeX fonts only; see
+https://docs.mathjax.org/en/latest/web/configuration.html. This will make
+the presentation more consistent at the cost of the webpage sometimes
+taking slightly longer to load. Note that this only works because the
+footer is added to webpages before the MathJax javascript. -->
+<script type="text/x-mathjax-config">
+  MathJax.Hub.Config({
+    "HTML-CSS": { availableFonts: ["TeX"] }
+  });
+</script>
+
+
+
+
+</div>
+</div>
+
+</div>
+
+<script>
+
+// add bootstrap table styles to pandoc tables
+function bootstrapStylePandocTables() {
+  $('tr.odd').parent('tbody').parent('table').addClass('table table-condensed');
+}
+$(document).ready(function () {
+  bootstrapStylePandocTables();
+});
+
+
+</script>
+
+<!-- tabsets -->
+
+<script>
+$(document).ready(function () {
+  window.buildTabsets("TOC");
+});
+
+$(document).ready(function () {
+  $('.tabset-dropdown > .nav-tabs > li').click(function () {
+    $(this).parent().toggleClass('nav-tabs-open');
+  });
+});
+</script>
+
+<!-- code folding -->
+
+<script>
+$(document).ready(function ()  {
+
+    // temporarily add toc-ignore selector to headers for the consistency with Pandoc
+    $('.unlisted.unnumbered').addClass('toc-ignore')
+
+    // move toc-ignore selectors from section div to header
+    $('div.section.toc-ignore')
+        .removeClass('toc-ignore')
+        .children('h1,h2,h3,h4,h5').addClass('toc-ignore');
+
+    // establish options
+    var options = {
+      selectors: "h1,h2,h3",
+      theme: "bootstrap3",
+      context: '.toc-content',
+      hashGenerator: function (text) {
+        return text.replace(/[.\\/?&!#<>]/g, '').replace(/\s/g, '_');
+      },
+      ignoreSelector: ".toc-ignore",
+      scrollTo: 0
+    };
+    options.showAndHide = true;
+    options.smoothScroll = true;
+
+    // tocify
+    var toc = $("#TOC").tocify(options).data("toc-tocify");
+});
+</script>
+
+<!-- dynamically load mathjax for compatibility with self-contained -->
+<script>
+  (function () {
+    var script = document.createElement("script");
+    script.type = "text/javascript";
+    script.src  = "https://mathjax.rstudio.com/latest/MathJax.js?config=TeX-AMS-MML_HTMLorMML";
+    document.getElementsByTagName("head")[0].appendChild(script);
+  })();
+</script>
+
+</body>
+</html>

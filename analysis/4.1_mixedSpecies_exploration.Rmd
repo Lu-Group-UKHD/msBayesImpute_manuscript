@@ -1,0 +1,634 @@
+---
+title: "Mixed Species"
+author: "Jiaojiao He"
+date: "2026-02-23"
+output: html_document
+---
+
+```{r setup, include = FALSE}
+library(reticulate)
+source_python("code/PIMMS.py")
+library(msBayesImpute)
+library(limma)
+library(cowplot)
+library(tidyverse)
+source("code/helper.R")
+SPECIES_COLORS <- c("E.coli" = "#91D1C2", "Human" = "lightblue", "Yeast" = "#F39B7F")
+```
+
+# DIAumpire
+```{r 32 & 64 windows}
+file_names <- c(
+  "data/MixedSpecies_study/DIAumpBuiltinProteins_6600_32_Pedro_ProteinSummary.tsv",
+  "data/MixedSpecies_study/DIAumpBuiltinProteins_6600_64_Pedro_ProteinSummary.tsv"
+)
+
+# import data with file names
+msDataList <- lapply(file_names, function(file) {
+  msData <- read_tsv(file)
+  msData <- msData %>%
+    select("Protein Key" | contains("Freq")) %>%
+    mutate(
+      protID = `Protein Key`,
+      Species = gsub(".*_", "", protID)
+    ) %>%
+    select(-`Protein Key`) %>%
+    mutate(Species = str_replace_all(Species, c("ECOLI" = "E.coli", "YEAS8" = "Yeast", "HUMAN" = "Human"))) %>%
+    filter(Species %in% c("Human", "E.coli", "Yeast")) %>%
+    column_to_rownames("protID") %>%
+    mutate(across(where(is.numeric), ~ na_if(., 0)))
+})
+names(msDataList) <- c("32", "64")
+msData32 <- msDataList$`32`
+msData64 <- msDataList$`64`
+
+# combine two data above to generate a larger dataset with 12 samples
+overlap_prots <- intersect(rownames(msData64), rownames(msData32))
+msDataComb <- bind_cols(select(msData64, -Species)[overlap_prots, ], msData32[overlap_prots, ])
+labels <- data.frame(smpID = colnames(msDataComb)[1:12], Condition = rep(c("A", "B"), 6))
+
+# true log fold changes
+true_fc <- c("Yeast" = log2(15 / 30), "Human" = 0, "E.coli" = log2(20 / 5))
+```
+
+## Supplementary Figure 4a
+```{r ratio plots}
+barPlots <- lapply(names(msDataList), function(type) {
+  msDataList[[type]] %>%
+    pivot_longer(-Species, names_to = "smpID", values_to = "Abundance") %>%
+    group_by(smpID, Species) %>%
+    summarise(Ratio = sum(Abundance, na.rm = TRUE), .groups = "drop_last") %>%
+    ungroup(Species) %>%
+    mutate(Ratio = round(100 * Ratio / sum(Ratio))) %>%
+    ggplot(aes(x = smpID, y = Ratio, fill = Species, label = Ratio)) +
+    geom_bar(stat = "identity") +
+    geom_text(position = position_stack(vjust = 0.5)) +
+    theme_classic() +
+    plot_theme +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      legend.position = "left"
+    ) +
+    scale_fill_manual(values = SPECIES_COLORS) +
+    ggtitle(paste0(type, " windows"))
+})
+names(barPlots) <- names(msDataList)
+plot_grid(barPlots$`32`,
+  barPlots$`64` + theme(legend.position = "none"),
+  ncol = 2, rel_widths = c(1.3, 1)
+)
+```
+
+## Supplementary Figure 4b
+```{r missing patterns, fig.height = 9, fig.width = 5}
+missPlots <- lapply(c("32", "64", "Comb"), function(type) {
+  title <- ifelse(type != "Comb", 
+                 paste0("TripleTOF 6600 ", type, " windows\n(6 samples)"), 
+                 "Combination\n(12 samples)")
+  msData <- get(paste0("msData", type))
+  X_miss <- msData %>%
+    select(-Species) %>%
+    log2()
+  species_id <- msData$Species[rowSums(!is.na(X_miss)) > 0]
+  X_miss <- X_miss[rowSums(!is.na(X_miss)) > 0, ]
+
+  missingness <- rowSums(is.na(X_miss)) / ncol(X_miss)
+  Abundance <- rowMeans(X_miss, na.rm = TRUE)
+  plot_missPat(missingness, Abundance) +
+    ggtitle(title)
+})
+cowplot::plot_grid(plotlist = missPlots, ncol = 1)
+```
+
+# Evaluate msBayesImpute in several aspects by running msBayesImpute 5 times
+```{r stabibility of msBayesImpute, eval = FALSE}
+impList_MBI <- lapply(1:5, function(n) {
+  impList <- lapply(c("64", "32", "Comb"), function(type) {
+    msData <- get(paste0("msData", type))
+    X_miss <- msData %>%
+      select(-Species) %>%
+      log2()
+    X_miss <- X_miss[rowSums(!is.na(X_miss)) > 0, ]
+    sum(is.na(X_miss)) / ncol(X_miss) / nrow(X_miss)
+
+    # msBayesImpute
+    start_t <- Sys.time()
+    mbiRes <- runMsBayesImpute(X_miss)
+    consumed_time <- Sys.time() - start_t
+    impMBI <- mbiRes$data
+    list("time" = consumed_time, data = impMBI)
+  })
+  names(impList) <- c("64", "32", "Comb")
+  impList
+})
+
+impList_MBI <- transpose(impList_MBI)
+# saveRDS(impList_MBI, "output/impute_msBayesImpute.diaumpire.rds")
+``` 
+
+```{r time}
+impList_MBI <- readRDS("output/impute_msBayesImpute.diaumpire.rds")
+
+# convert to minute unit
+sapply(c("64", "32", "Comb"), function(type) 
+  mean(unlist(map(transpose(impList_MBI), ~round(as.numeric(.x[[type]]$time, units = "secs") / 60, 1)))))
+```
+
+```{r metrics}
+# DE by limma 
+stat_MBI <- lapply(c("64", "32", "Comb"), function(type) {
+  lapply(1:5, function(n) {
+    imp <- impList_MBI[[type]][[n]]$data
+    design <- model.matrix(~Condition, labels[labels$smpID %in% colnames(imp), ])
+    vsnMBI <- vsn::justvsn(2^imp)
+    fit <- lmFit(vsnMBI, design)
+    fit2 <- eBayes(fit)
+    stat_MBI <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+      rownames_to_column("Feature") %>%
+      as_tibble()
+  })
+})
+names(stat_MBI) <- c("64", "32", "Comb")
+
+# RMSD of fold changes
+rmsdTab_MBI <- lapply(c("64", "32", "Comb"), function(type) {
+  lapply(1:5, function(n) {
+    stat_MBI <- stat_MBI[[type]][[n]]
+    species_id <- get(paste0("msData", type))[stat_MBI$Feature, ]$Species
+    data.frame(
+      "Estimated" = stat_MBI$logFC,
+      "Species" = species_id
+    ) %>%
+      mutate(True = case_when(
+        Species == "Human" ~ 0,
+        Species == "E.coli" ~ true_fc["E.coli"],
+        Species == "Yeast" ~ true_fc["Yeast"]
+      )) %>%
+      group_by(Species) %>%
+      summarise(RMSD = round(calcRMSD(Estimated, True), 2), .groups = "drop_last") %>%
+      mutate("Rep" = n)
+  }) %>%
+    bind_rows() %>%
+    mutate(Type = ifelse(type != "Comb", paste0(type, " windows\n(6 samples)"), "Combination\n(12 samples)"))
+}) %>% bind_rows()
+
+# true significant proteins on msBayesImpute-imputed data by 5% FDR threshold
+tpTab_MBI <- lapply(c("64", "32", "Comb"), function(type) {
+  lapply(1:5, function(n) {
+    stat_MBI <- stat_MBI[[type]][[n]]
+    msData <- get(paste0("msData", type))
+    ecoli_sig <- rownames(msData)[msData$Species == "E.coli"]
+    yeast_sig <- rownames(msData)[msData$Species == "Yeast"]
+
+    data.frame(
+      "E.coli" = sum(stat_MBI[stat_MBI$adj.P.Val < 0.05, ]$Feature %in% ecoli_sig),
+      "Yeast" = sum(stat_MBI[stat_MBI$adj.P.Val < 0.05, ]$Feature %in% yeast_sig),
+      Rep = n
+    )
+  }) %>%
+    bind_rows() %>%
+    mutate(Type = ifelse(type != "Comb", paste0(type, " windows\n(6 samples)"), "Combination\n(12 samples)"))
+}) %>% bind_rows()
+
+# calculate AUC on msBayesImpute-imputed data
+aucTab_MBI <- lapply(c("64", "32", "Comb"), function(type) {
+  lapply(1:5, function(n) {
+    lapply(seq(0.0, 1, 0.01), function(pvalue) {
+      stat_test <- stat_MBI[[type]][[n]]
+
+      msData <- get(paste0("msData", type))
+      true_id <- rownames(msData)[msData$Species == "E.coli" | msData$Species == "Yeast"]
+      neg_id <- rownames(msData)[msData$Species == "Human"]
+
+      pos <- stat_test[stat_test$adj.P.Val < pvalue, ]$Feature
+      true <- intersect(pos, true_id)
+      false_pos <- setdiff(pos, true_id)
+
+      tibble(
+        `p-value` = pvalue,
+        Type = ifelse(type != "Comb", paste0(type, " windows\n(6 samples)"), "Combination\n(12 samples)"),
+        precision = length(true) / length(pos),
+        fpr = length(false_pos) / length(neg_id),
+        recall = length(true) / length(true_id),
+        `F1 score` = round(2 / (1 / precision + 1 / recall), 3),
+        Rep = n
+      )
+    }) %>% bind_rows()
+  }) %>% bind_rows()
+}) %>% bind_rows()
+```
+
+## Supplementary Figure 4c,d
+```{r metric plots, fig.height = 4, fig.width = 12}
+p1 <- rmsdTab_MBI %>%
+  ggplot(aes(x = Type, y = RMSD, color = Species)) +
+  # geom_boxplot(width = 0.8, outlier.shape = NA, position = position_dodge(0.8)) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.8, position = position_dodge(0.8)) +
+  geom_jitter(aes(fill = Species),
+    position = position_jitterdodge(dodge.width = 0.8),
+    shape = 21, color = "black", size = 2
+  ) +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    panel.grid = element_blank(),
+    legend.position = "right",
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1)
+  ) +
+  scale_fill_manual(values = SPECIES_COLORS) +
+  scale_color_manual(values = SPECIES_COLORS) +
+  labs(y = "RMSD of fold change")
+
+p2 <- tpTab_MBI %>%
+  pivot_longer(-c("Type", "Rep"), names_to = "Species", values_to = "Detected signals") %>%
+  ggplot(aes(x = Type, y = `Detected signals`, color = Species)) +
+  # geom_boxplot(width = 0.6, outlier.shape = NA, position = position_dodge(0.8)) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.8, position = position_dodge(0.8)) +
+  geom_jitter(aes(fill = Species),
+    position = position_jitterdodge(dodge.width = 0.8),
+    shape = 21, color = "black", size = 2
+  ) +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    panel.grid = element_blank(),
+    legend.position = "none",
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1)
+  ) +
+  scale_fill_manual(values = SPECIES_COLORS) +
+  scale_color_manual(values = SPECIES_COLORS) +
+  labs(y = "Detected signals (FDR = 0.05)")
+
+p3 <- aucTab_MBI[aucTab_MBI$`p-value` == 0.05, ] %>%
+  ggplot(aes(x = Type, y = `F1 score`, color = Type)) +
+  # geom_boxplot(width = 0.6, outlier.shape = NA, position = position_dodge(0.8)) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.8, position = position_dodge(0.8)) +
+  geom_jitter(aes(fill = Type),
+    position = position_jitterdodge(dodge.width = 0.8),
+    shape = 21, color = "black", size = 2
+  ) +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    panel.grid = element_blank(),
+    axis.title.x = element_blank(),
+    legend.position = "none",
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1)
+  ) +
+  scale_fill_manual(values = c("gray75", "gray45", "gray25")) +
+  scale_color_manual(values = c("gray75", "gray45", "gray25")) +
+  labs(y = "F1 score (FDR = 0.05)")
+
+# p4 <- aucTab_MBI %>%
+#   group_by(Type, Rep) %>%
+#   summarise(AUC = round(DescTools::AUC(x = fpr, y = recall), 2), .groups = "drop") %>%
+#   ggplot(aes(x = Type, y = AUC, color = Type)) +
+#   # geom_boxplot(width = 0.6, outlier.shape = NA, position = position_dodge(0.8)) +
+#   stat_summary(fun = median, geom = "crossbar", width = 0.8, position = position_dodge(0.8)) +
+#   geom_jitter(aes(fill = Type),
+#     position = position_jitterdodge(dodge.width = 0.8),
+#     shape = 21, color = "black", size = 2
+#   ) +
+#   theme_classic() +
+#   plot_theme +
+#   theme(
+#     axis.title.x = element_blank(),
+#     legend.position = "none"
+#   ) +
+#   scale_fill_manual(values = c("gray75", "gray45", "gray25")) +
+#   scale_color_manual(values = c("gray75", "gray45", "gray25"))
+legend <- get_legend(p1)
+# upper_plot <- plot_grid(p1 + theme(legend.position = "none"), p2)
+# bottom_plot <- plot_grid(p3, p4)
+# plot_grid(upper_plot, legend, bottom_plot, nrow = 3, rel_heights = c(1, 0.2, 1))
+plot_grid(p1 + theme(legend.position = "none"), p2, legend, NULL, p3, nrow = 1, rel_widths = c(1, 1, 0.3, 0.1, 1))
+```
+
+## Supplementary Figure 4e
+```{r Response Figure 1, fig.height = 4, fig.width = 11}
+aucTab_MBI2 <- aucTab_MBI %>%
+  mutate(Type = ifelse(Type != "Combination\n(12 samples)", paste0("TripleTOF 6600 ", Type), Type)) %>%
+  mutate(Type = factor(Type, levels = c("TripleTOF 6600 32 windows\n(6 samples)",
+                                        "TripleTOF 6600 64 windows\n(6 samples)",
+                                        "Combination\n(12 samples)")))
+aucSum_MBI <- aucTab_MBI2 %>%
+  group_by(Type, Rep) %>%
+  summarise(AUC = round(DescTools::AUC(x = fpr, y = recall), 2), .groups = "drop")
+aucTab_MBI2 %>%
+  mutate(Rep = factor(Rep)) %>%
+  ggplot(aes(x = fpr, y = recall)) +
+  geom_line(aes(group = Rep), linewidth = 0.5, color = "#D51317FF") +
+  theme_bw() +
+  plot_theme2 +
+  theme(
+    strip.background = element_blank(),
+    panel.grid = element_blank(),
+    panel.spacing = unit(1, "cm")
+  ) +
+  geom_abline(color = "gray", linetype = "dashed") +
+  geom_text(
+    size = 4, 
+    data = summarise(group_by(aucSum_MBI, Type), 
+                     mean = mean(AUC), sd = sd(AUC), n = length(Type)),
+    mapping = aes(
+      x = 0.5, y = 0.75,
+      label = paste0("AUC: ", round(mean, 2), " ± ", round(1.96 * sd / n^0.5, 2))
+    )
+  ) +
+  xlim(0, 1) +
+  scale_y_continuous(limits = c(0, 1.05), breaks = seq(0, 1, 0.25)) +
+  facet_grid(~Type) +
+  labs(y = "True positive rate", x = "False positive rate")
+```
+
+# msBayesImpute vs DPC/others
+```{r more methods involved, eval = FALSE}
+# impute and vsn across all tools
+impVsn_species <- lapply(c("64", "32", "Comb"), function(type) {
+  msData <- get(paste0("msData", type))
+  X_miss <- msData %>%
+    select(-Species) %>%
+    log2()
+  X_miss <- X_miss[rowSums(!is.na(X_miss)) > 0, ] %>% as.matrix()
+
+  # vsn first
+  vsn_first_tools <- c("MOFA2", "Mean", "missForest", "QRILC", "PIMMS", "BPCA", "KNN", "MinDet")
+  vsnImp_list <- impute_all(vsn_first_tools, vsn::justvsn(2^X_miss), nPCs = ifelse(type == "Comb", 12, 6))
+
+  # impute first 
+  imp_first_tools <- c("msImpute")
+  imp_list <- impute_all(imp_first_tools, X_miss,
+    method = "v2-mnar",
+    group = labels[labels$smpID %in% colnames(msData32), ]$Condition
+  )
+  imp_list <- c(imp_list, list("msBayesImpute" = transpose(impList_MBI)[[5]][[type]]))
+  impVsn_list <- map(imp_list, ~ vsn::justvsn(2^.x))
+
+  c(vsnImp_list, impVsn_list)
+})
+names(impVsn_species) <- c("64", "32", "Comb")
+
+# perform differential expression
+stat_species <- lapply(c("64", "32", "Comb"), function(type) {
+  msData <- get(paste0("msData", type))
+  X_miss <- select(msData, -Species)
+  X_test <- vsn::justvsn(as.matrix(X_miss[rowSums(!is.na(X_miss)) > 0, ]))
+  design <- model.matrix(~Condition, labels[labels$smpID %in% colnames(X_test), ])
+
+  stat_list <- lapply(impVsn_species[[type]], function(X) {
+    fit <- lmFit(X, design)
+    fit2 <- eBayes(fit)
+    stat_test <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+      rownames_to_column("Feature") %>%
+      as_tibble()
+  })
+  
+  # no impute
+  fit <- lmFit(X_test, design)
+  fit2 <- eBayes(fit)
+  stat_noimpute <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+    rownames_to_column("Feature") %>%
+    as_tibble()
+  
+  # proDA
+  fit_proDA <- proDA::proDA(X_test, design = design)
+  stat_proDA <- proDA::test_diff(fit_proDA, ConditionB, sort_by = "pval") %>%
+    mutate(Feature = name, adj.P.Val = adj_pval, logFC = diff)
+
+  # DPC (limpa)
+  dpc_model <- limpa::dpcQuant(X_test, rownames(X_test), dpc = limpa::dpcCN(X_test))
+  fit <- limpa::dpcDE(dpc_model, design, plot = FALSE)
+  fit2 <- eBayes(fit)
+  stat_DPC <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "none", number = Inf) %>%
+    rownames_to_column("Feature") %>%
+    as_tibble()
+
+  c(stat_list, list("no impute" = stat_noimpute, "proDA" = stat_proDA, "DPC" = stat_DPC))
+})
+names(stat_species) <- c("64", "32", "Comb")
+# saveRDS(stat_species, "output/state_species.diaumpire.rds")
+```
+
+```{r error plots, fig.height = 8, fig.width = 12}
+# stat_species <- readRDS("output/state_species.diaumpire.rds")
+# MD_plots <- lapply(c("32", "64", "Comb"), function(type) {
+#   plots <- lapply(c("msBayesImpute", "DPC"), function(tool) {
+#     msData <- get(paste0("msData", type))
+#     X_miss <- select(msData, -Species) %>%
+#       filter(rowSums(!is.na(.)) > 0, ) %>%
+#       log2()
+#     stat_test <- stat_species[[type]][[tool]]
+#     species_id <- msData[stat_test$Feature, ]$Species
+# 
+#     p1 <- tibble(
+#       `log2(B/A)` = stat_test$logFC,
+#       `Average abundance` = rowMeans(X_miss, na.rm = TRUE),
+#       Species = species_id
+#     ) %>%
+#       ggplot(aes(x = `Average abundance`, y = `log2(B/A)`, color = Species)) +
+#       geom_point(size = 1) +
+#       # geom_smooth(method = "loess", aes(group = Species), color = "gray", linetype = "dashed") +
+#       geom_hline(yintercept = true_fc, linetype = "dashed") +
+#       theme_classic() +
+#       plot_theme +
+#       theme(legend.position = "bottom") +
+#       scale_color_manual(values = SPECIES_COLORS) +
+#       scale_y_continuous(limits = c(-6, 8), breaks = seq(-6, 8, 2))
+# 
+# 
+#     rmsdTab <- tibble(
+#       "Estimated" = stat_test$logFC,
+#       "Species" = species_id
+#     ) %>%
+#       mutate(True = case_when(
+#         Species == "Human" ~ 0,
+#         Species == "E.coli" ~ true_fc["E.coli"],
+#         Species == "Yeast" ~ true_fc["Yeast"]
+#       ))
+# 
+#     p2 <- rmsdTab %>%
+#       ggplot(aes(x = Species, y = Estimated, fill = Species)) +
+#       geom_boxplot() +
+#       geom_text(
+#         data = group_by(rmsdTab, Species) %>%
+#           summarise(rmsd = round(calcRMSD(Estimated, True), 2)),
+#         mapping = aes(label = rmsd, x = Species, y = 7.5)
+#       ) +
+#       geom_hline(yintercept = true_fc, linetype = "dashed") +
+#       theme_classic() +
+#       plot_theme +
+#       theme(
+#         axis.title.y = element_blank(),
+#         axis.text.y = element_blank(),
+#         axis.ticks.y = element_blank(),
+#         axis.line.y = element_blank(),
+#         legend.position = "none"
+#       ) +
+#       scale_fill_manual(values = SPECIES_COLORS) +
+#       scale_y_continuous(limits = c(-6, 8), breaks = seq(-6, 8, 2))
+# 
+#     bottomPlot <- plot_grid(p1 + theme(legend.position = "none"), p2, ncol = 2)
+#     if (type == "32") {
+#       top_title <- ggdraw() + draw_label(tool, fontface = "bold", x = 0.5, hjust = 0.5, size = 14)
+#       legend <- get_legend(p1)
+#       plot_grid(top_title, NULL, legend, bottomPlot, nrow = 4, rel_heights = c(0.2, 0.1, 0.1, 1))
+#     } else {
+#       bottomPlot
+#     }
+#   })
+#   left_title <- ggdraw() +
+#     draw_label(ifelse(type != "Comb", paste0(type, " windows\n(6 samples)"), "Combination\n(12 samples)"),
+#       fontface = "bold", x = 0.5, hjust = 0.5, size = 14, angle = 90
+#     )
+#   plot_grid(left_title, NULL, plots[[1]], NULL, plots[[2]], ncol = 5, rel_widths = c(0.1, 0.05, 1, 0.1, 1))
+# })
+# plot_grid(plotlist = MD_plots, nrow = 3)
+```
+
+```{r venn plots, fig.height = 12, fig.width = 9}
+# venn_plots <- lapply(c("64", "32", "Comb"), function(type) {
+#   stat_MBI <- stat_species[[type]]$msBayesImpute
+#   stat_DPC <- stat_species[[type]]$DPC
+# 
+#   msData <- get(paste0("msData", type))
+#   ecoli_sig <- rownames(msData)[msData$Species == "E.coli"]
+#   yeast_sig <- rownames(msData)[msData$Species == "Yeast"]
+#   p1 <- ggvenn::ggvenn(
+#     list(
+#       "msBayesImpute" = stat_MBI$Feature[stat_MBI$adj.P.Val < 0.05],
+#       "Yeast" = yeast_sig,
+#       "E.coli" = ecoli_sig
+#     ),
+#     set_name_size = 4,
+#     text_size = 3
+#   )
+#   p2 <- ggvenn::ggvenn(
+#     list(
+#       "DPC" = stat_DPC$Feature[stat_DPC$adj.P.Val < 0.05],
+#       "Yeast" = yeast_sig,
+#       "E.coli" = ecoli_sig
+#     ),
+#     set_name_size = 4,
+#     text_size = 3
+#   )
+#   top_title <- ggdraw() +
+#     draw_label(ifelse(type != "Comb", paste0(type, " windows\n(6 samples)"), "Combination\n(12 samples)"),
+#       fontface = "bold", x = 0.5, hjust = 0.5, size = 14, angle = 90
+#     )
+#   plot_grid(top_title, p1, p2, ncol = 3, rel_widths = c(0.2, 1, 1))
+# })
+# plot_grid(plotlist = venn_plots, nrow = 3)
+```
+
+# Figure 5e
+```{r AUC plots, fig.height = 4, fig.width = 11}
+stat_species <- readRDS("output/state_species.diaumpire.rds")
+
+# calculate auc across all tools
+aucTab <- lapply(c("32", "64", "Comb"), function(type) {
+  lapply(names(transpose(stat_species)), function(tool) {
+    lapply(seq(0.0, 1, 0.01), function(pvalue) {
+      stat_test <- stat_species[[type]][[tool]]
+
+      msData <- get(paste0("msData", type))
+      true_id <- rownames(msData)[msData$Species == "E.coli" | msData$Species == "Yeast"]
+      neg_id <- rownames(msData)[msData$Species == "Human"]
+
+      pos <- stat_test[stat_test$adj.P.Val < pvalue, ]$Feature
+      true <- intersect(pos, true_id)
+      false_pos <- setdiff(pos, true_id)
+
+      tibble(
+        `p-value` = pvalue,
+        Method = tool,
+        Type = ifelse(type != "Comb", paste0("TripleTOF 6600 ", type, " windows\n(6 samples)"),
+          "Combination\n(12 samples)"
+        ),
+        precision = length(true) / length(pos),
+        fpr = length(false_pos) / length(neg_id),
+        recall = length(true) / length(true_id),
+        `F1 score` = round(2 / (1 / precision + 1 / recall), 3)
+      )
+    }) %>% bind_rows()
+  }) %>% bind_rows()
+}) %>% bind_rows() %>%
+  mutate(Type = factor(Type, levels = c("TripleTOF 6600 32 windows\n(6 samples)",
+                                        "TripleTOF 6600 64 windows\n(6 samples)",
+                                        "Combination\n(12 samples)")))
+
+aucSum <- aucTab %>%
+  group_by(Method, Type) %>%
+  summarise(AUC = round(DescTools::AUC(x = fpr, y = recall), 2), .groups = "drop")
+sorted_tools <- aucSum %>%
+  group_by(Method) %>%
+  summarise(mean = mean(AUC), .groups = "drop") %>%
+  arrange(desc(mean)) %>%
+  pull(Method)
+
+# plot
+aucTab %>%
+  filter(Method %in% sorted_tools[1:7]) %>%
+  mutate(Method = factor(Method, levels = sorted_tools[1:7])) %>%
+  ggplot(aes(x = fpr, y = recall, color = Method)) +
+  geom_line(size = 1) +
+  theme_bw() +
+  plot_theme2 +
+  theme(panel.grid = element_blank(),
+        panel.spacing = unit(1, "cm"),
+        strip.background = element_blank(),
+        legend.position = "none") +
+  geom_abline(color = "gray", linetype = "dashed") +
+  geom_text(
+    size = 4, 
+    data = filter(aucSum, Method %in% sorted_tools[1:7]),
+    mapping = aes(
+      x = 0.75, y = AUC - AUC + seq(0.48, 0.00, -0.08),
+      label = paste0(Method, ": ", AUC), color = Method
+    )
+  ) +
+  facet_grid(~Type) +
+  scale_color_manual(values = METHOD_COLORS) +
+  xlim(0, 1)  +
+  # guides(color = guide_legend(nrow = 1)) + 
+  labs(y = "True positive rate", x = "False positive rate")
+```
+
+```{r Spectronaut}
+# msData <- read_tsv("data/MixedSpecies_study/Spectronaut_TTOF6600_64w_example.tsv")
+# labels <- select(msData, R.FileName, R.Condition) %>%
+#   unique() %>%
+#   mutate(smpID = R.FileName, Condition = R.Condition) %>%
+#   select(smpID, Condition)
+# true_fc <- c("YEAST" = log2(15/30), "HUMAN" = 0, "ECOLI" = log2(20/5))
+# msData <- msData %>%
+#   filter(EG.Qvalue < 0.01, EG.IsDecoy == FALSE) %>%
+#   group_by(EG.ProteinId, EG.StrippedSequence, R.FileName) %>%
+#   summarise(EG_Intensity = sum(FG.NormalizedTotalPeakArea, na.rm = TRUE),
+#             .groups = "drop") %>%
+#   mutate(EG_Intensity = ifelse(EG_Intensity == 1, NA, EG_Intensity)) %>%
+#   group_by(EG.ProteinId, R.FileName) %>%
+#   summarise(Protein_Intensity = median(EG_Intensity, na.rm = TRUE),
+#             .groups = "drop") %>%
+#   pivot_wider(names_from = R.FileName, values_from = Protein_Intensity) %>%
+#   mutate(protID = EG.ProteinId) %>%
+#   select(-EG.ProteinId) %>%
+#   mutate(Species = gsub(".*_", "", protID)) %>%
+#   mutate(Species = ifelse(Species == "YEAS8", "YEAST", Species)) %>%
+#   column_to_rownames("protID") %>%
+#   filter(Species %in% c("HUMAN", "ECOLI", "YEAST"))
+#
+# msData %>%
+#   setNames(c(labels$Condition, "Species")) %>%
+#     pivot_longer(-Species, names_to = "Group", values_to = "Abundance") %>%
+#     mutate(Abundance = ifelse(Abundance == 0, NA, Abundance)) %>%
+#     group_by(Species, Group) %>%
+#     summarise(Ratio = sum(Abundance, na.rm = TRUE), .groups = "drop_last") %>%
+#     group_by(Group) %>%
+#     mutate(Ratio = round(100 * Ratio/sum(Ratio))) %>%
+#     ggplot(aes(x = Group, y = Ratio, fill = Species, label = Ratio)) +
+#     geom_bar(stat = "identity") +
+#     geom_text(position = position_stack(vjust = 0.5)) +
+#     theme_classic()
+```

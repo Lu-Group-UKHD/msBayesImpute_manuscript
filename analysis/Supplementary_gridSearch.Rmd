@@ -1,0 +1,180 @@
+---
+title: "Grid Search to determine the hyperparameters for hyperpriors"
+author: "Jiaojiao He"
+date: "2026-03-11"
+output: html_document
+---
+This script is to visualize the grid search results tuning hyperparameters of m, z, b, which correspond to the rate of rho, zeta and tau priors. For each combination, we performed 5 times.
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(flextable)
+source("code/helper.R")
+```
+
+
+```{r data}
+# these combinations failed to train protein-wise paramters; instead, the model switch to global dropout. Therefore, we disregarded these combinations that happen >1 times in 5 repetitions
+relaunch_hyp <- c(
+  "[1, 1], [20, 1], [10, 1]",
+  "[1, 1], [20, 1], [1000, 100]",
+  "[1, 1], [200, 10], [1, 1]",
+  "[1, 1], [200, 10], [100, 10]",
+  "[1, 1], [200, 10], [1000, 100]",
+  "[10, 1], [1, 1], [10, 1]",
+  "[10, 1], [20, 1], [10, 1]",
+  "[10, 1], [200, 10], [1, 1]",
+  "[10, 1], [200, 10], [1, 1]",
+  "[10, 1], [200, 10], [1, 1]",
+  "[10, 1], [2000, 100], [10, 1]",
+  "[100, 10], [20, 1], [1, 1]",
+  "[100, 10], [20, 1], [1, 1]",
+  "[100, 10], [20, 1], [10, 1]",
+  "[100, 10], [200, 10], [1, 1]",
+  "[100, 10], [200, 10], [10, 1]",
+  "[100, 10], [200, 10], [1000, 100]",
+  "[100, 10], [200, 10], [1000, 100]",
+  "[1000, 100], [200, 10], [100, 10]",
+  "[1000, 100], [200, 10], [100, 10]",
+  "[1000, 100], [200, 10], [100, 10]"
+)
+failed_hyo <- c("[1000, 100], [200, 10], [10, 1]")
+remove_hyp <- c(unique(relaunch_hyp[duplicated(relaunch_hyp)]), failed_hyo)
+
+# the current hyperparameter in msBayesImpute model 
+current_hyp <- "([100, 10], [200, 10], [1, 1])"
+
+# import grid search results
+parErr <- read_csv("data/gridSearch_20samples.csv")[-1] %>%
+  rename(
+    Hyperparameter = pars,
+    `Missing values` = pred
+  )  %>% 
+  select(-time) %>%
+  group_by(Hyperparameter) %>%
+  pivot_longer(-c("Hyperparameter", "missRate"), names_to = "Type", values_to = "RMSD") %>%
+  mutate(Type = factor(Type, levels = c("Missing values", "rho", "zeta", "tau", "time")))
+sumErr <- parErr %>%
+  group_by(Type, Hyperparameter) %>%
+  summarise(
+    mean = round(mean(RMSD), 2), sd = round(sd(RMSD), 3),
+    n = length(RMSD), .groups = "drop"
+  ) %>%
+  mutate(
+    IC5 = round(mean - 1.96 * sd / (n^0.5), 2),
+    IC95 = round(mean + 1.96 * sd / (n^0.5), 2)
+  )
+```
+
+# Supplementary Figure 1a
+```{r rmsd of all hyperparameters, fig.height = 6, fig.width = 6}
+filt_sumErr <- sumErr %>%
+  filter(!Hyperparameter %in% remove_hyp)
+
+# optimal tau of [1, 1]
+optimal_tau <- filt_sumErr[filt_sumErr$Type == "tau" & filt_sumErr$mean < 4, ]$Hyperparameter
+optimal_tau <- str_extract(optimal_tau, "\\[[0-9]+, [0-9]+\\]\\)$")
+optimal_tau
+
+#  zeta of [1, 1] that performs worse
+remove_zeta <- filt_sumErr[filt_sumErr$Type == "zeta" & filt_sumErr$mean > 1.15, ]$Hyperparameter
+remove_zeta <- str_extract(remove_zeta, ", \\[[0-9]+, [0-9]+\\],")
+remove_zeta 
+
+highlightDF <- filt_sumErr %>%
+  filter(grepl(".*, \\[1, 1\\]\\)$", Hyperparameter) &
+    !grepl(", \\[1, 1\\],", Hyperparameter))
+
+# plot
+filt_sumErr %>%
+  ggplot(aes(x = Hyperparameter, y = mean)) +
+  geom_ribbon(aes(ymin = IC5, ymax = IC95, group = Type),
+    alpha = 0.2
+  ) +
+  geom_point(stat = "identity") +
+  geom_line(aes(group = Type)) +
+  geom_vline(
+    data = highlightDF,
+    aes(xintercept = Hyperparameter), color = "green", linetype = "dashed"
+  ) +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    legend.position = "none"
+  ) +
+  facet_wrap(~Type, 
+             ncol = 1, 
+             scales = "free_y",
+             labeller = labeller(Type = as_labeller(c(
+             rho  = "rho",
+             zeta = "zeta",
+             tau  = "tau",
+             `Missing values` = "'Missing values'"
+             ), label_parsed))
+  ) +
+  labs(y = "RMSD", x = "Hyperparameter combinations of m, z and b")
+```
+
+# Supplementary Figure 1b
+```{r based on the tau and zeta selection, fig.height = 6, fig.width = 6}
+highlightDF <- highlightDF %>%
+  arrange(Type, Hyperparameter) %>%
+  group_by(Type) %>%
+  mutate(rank = 1:length(Type)) %>%
+  ungroup()
+
+# hyperparameter choices with low variance
+best_par <- highlightDF %>%
+  filter(rank %in% c(3, 4, 6, 7, 8, 9))
+
+# plot
+highlightDF %>%
+  ggplot(aes(x = Hyperparameter, y = mean)) +
+  geom_ribbon(aes(ymin = IC5, ymax = IC95, group = Type),
+    alpha = 0.2
+  ) +
+  geom_point(stat = "identity") +
+  geom_line(aes(group = Type)) +
+  geom_vline(
+    data = best_par, aes(xintercept = Hyperparameter), color = "red",
+    linetype = "dashed", alpha = 0.75
+  ) +
+  geom_vline(aes(xintercept = current_hyp),
+    color = "blue",
+    linetype = "dashed", alpha = 0.75
+  ) +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    legend.position = "none"
+  ) +
+  facet_wrap(~Type, ncol = 1, scales = "free_y",
+             labeller = labeller(Type = as_labeller(c(
+             rho  = "rho",
+             zeta = "zeta",
+             tau  = "tau",
+             `Missing values` = "'Missing values'"
+             ), label_parsed))
+  ) +
+  labs(y = "RMSD", x = "Hyperparameter combinations of m, z and b")
+```
+```{r low variable hyperparameters}
+highlightDF %>%
+  filter(rank %in% c(3, 4, 6, 7, 8, 9)) %>%
+  select(-c(n, rank)) %>%
+  arrange(Type, Hyperparameter) %>%
+  flextable() %>%
+  width(j = 1:2, width = 5) %>%
+  hline(
+    i = seq(6, 24, 6),
+    border = officer::fp_border(color = "black", width = 2)
+  ) %>%
+  fontsize(j = "Hyperparameter", size = 10) %>%
+  bold(i = c(5, 11, 17, 22), j = 1:6, bold = TRUE)
+```
+
+

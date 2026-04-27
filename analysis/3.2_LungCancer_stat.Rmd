@@ -1,0 +1,427 @@
+---
+title: "Strategy evaluation using Lung cancer serial dilution experiment "
+author: "Jiaojiao He"
+date: "2025-08-08"
+output: html_document
+---
+Before we used this data for differential expression benchmarking, we also evaluated impute-first and VSN-first for each method.
+
+```{r setup, include=FALSE}
+library(reticulate)
+source_python("code/PIMMS.py")
+library(msBayesImpute)
+library(tidyverse)
+library(limma)
+library(SummarizedExperiment)
+library(cowplot)
+source("code/helper.R")
+```
+
+```{r import}
+load("data/LungCancer_study/lung_cancer_dilution_benchmark.RData")
+X_miss100_raw <- assays(lung_cancer_dilution_benchmark)$frac_100
+X_miss50_raw <- assays(lung_cancer_dilution_benchmark)$frac_50
+X_miss75_raw <- assays(lung_cancer_dilution_benchmark)$frac_75
+label <- as.integer(colData(lung_cancer_dilution_benchmark)$tissueType == "Tumor")
+```
+
+# Impute and vsn with 2 straregies in two experiments
+## 50% dilution experiment
+1. Impute-first strategy
+```{r impute and vsn 1, eval = FALSE}
+tool_names <- c(
+  "msBayesImpute", "PIMMS", "MOFA2", "BPCA",
+  "KNN", "QRILC", "MinDet", "Mean",
+  "DPC", "missForest", "msImpute"
+)
+
+# preprocess
+X_miss <- X_miss50_raw[rowSums(!is.na(X_miss50_raw)) > 0, ] %>% log2()
+X_ground <- X_miss100_raw[rownames(X_miss), ] %>% log2()
+compProts <- rownames(X_ground)[complete.cases(X_ground)]
+
+# 1. impute across all tools
+impList50 <- impute_all(
+  tool_names, X_miss,
+  nPCs = 5, colmax = 0.8,
+  method = "v2-mnar",
+  group = colData(lung_cancer_dilution_benchmark)$tissueType
+)
+impList50 <- c(impList50, list("no impute" = X_miss, "true" = X_ground))
+
+# 2. vsn
+impVsnList50 <- lapply(c(tool_names, "true", "no impute"), function(tool) {
+  X_miss <- impList50[["no impute"]]
+  if (tool == "missForest") {
+    X_miss <- X_miss[rowSums(!is.na(X_miss)) > 1, ]
+  } else if (tool == "msImpute") {
+    X_miss <- X_miss[rowSums(!is.na(X_miss)) > 3, ]
+  }
+  X_ground <- impList50[["true"]][rownames(X_miss), ]
+  impute <- impList50[[tool]]
+  impute[is.na(X_ground)] <- NA
+  impute_vsn <- vsn::justvsn(2^as.matrix(impute[intersect(compProts, rownames(impute)), ]))
+})
+
+names(impVsnList50) <- c(tool_names, "true", "no impute")
+```
+
+2. Normalize-first strategy
+```{r vsn and impute 1, eval = FALSE}
+# 1. vsn
+X_miss_vsn <- X_miss50_raw[rowSums(!is.na(X_miss50_raw)) > 0, ][compProts, ] %>% vsn::justvsn()
+X_ground_vsn <- X_miss100_raw[rownames(X_miss_vsn), ] %>% vsn::justvsn()
+
+# 2. impute
+vsnImpList50 <- impute_all(tool_names, X_miss_vsn,
+  nPCs = 5, colmax = 0.8,
+  method = "v2-mnar",
+  group = colData(lung_cancer_dilution_benchmark)$tissueType
+) %>%
+  c(list("no impute" = X_miss_vsn, "true" = X_ground_vsn))
+```
+
+## 75% dilution experiment
+1. Impute-first strategy
+```{r impute and vsn 2, eval = FALSE}
+# preprocess
+X_miss <- X_miss75_raw[rowSums(!is.na(X_miss75_raw)) > 0, ] %>% log2()
+X_ground <- X_miss100_raw[rownames(X_miss), ] %>% log2()
+compProts <- rownames(X_ground)[complete.cases(X_ground)]
+
+# 1. impute
+impList75 <- impute_all(
+  tool_names, X_miss,
+  nPCs = 5, colmax = 0.8,
+  method = "v2-mnar",
+  group = colData(lung_cancer_dilution_benchmark)$tissueType
+)
+impList75 <- c(impList75, list("no impute" = X_miss, "true" = X_ground))
+
+# 2. vsn
+impVsnList75 <- lapply(c(tool_names, "true", "no impute"), function(tool) {
+  X_miss <- impList75[["no impute"]]
+  if (tool == "missForest") {
+    X_miss <- X_miss[rowSums(!is.na(X_miss)) > 1, ]
+  } else if (tool == "msImpute") {
+    X_miss <- X_miss[rowSums(!is.na(X_miss)) > 3, ]
+  }
+  X_ground <- impList75[["true"]][rownames(X_miss), ]
+  impute <- impList75[[tool]]
+  impute[is.na(X_ground)] <- NA
+  impute_vsn <- vsn::justvsn(2^as.matrix(impute[intersect(compProts, rownames(impute)), ]))
+})
+
+names(impVsnList75) <- c(tool_names, "true", "no impute")
+```
+
+2. Normalize-first strategy
+```{r vsn and impute 2, eval = FALSE}
+# 1. vsn
+X_miss_vsn <- X_miss75_raw[rowSums(!is.na(X_miss75_raw)) > 0, ][compProts, ] %>% vsn::justvsn()
+X_ground_vsn <- X_miss100_raw[rownames(X_miss_vsn), ] %>% vsn::justvsn()
+
+# 2. impute
+vsnImpList75 <- impute_all(tool_names, X_miss_vsn,
+  nPCs = 5, colmax = 0.8,
+  method = "v2-mnar",
+  group = colData(lung_cancer_dilution_benchmark)$tissueType
+) %>%
+  c(list("no impute" = X_miss_vsn, "true" = X_ground_vsn))
+```
+
+```{r save data, eval = FALSE}
+impute_lung.dilution <- list("50%" = impList50, "75%" = impList75)
+lung50 <- list("impute first" = impVsnList50, "vsn first" = vsnImpList50)
+lung75 <- list("impute first" = impVsnList75, "vsn first" = vsnImpList75)
+# saveRDS(impute_lung.dilution, "output/impute_lung.dilution.rds")
+# saveRDS(lung50, "output/lung50.rds")
+# saveRDS(lung75, "output/lung75.rds")
+```
+
+# Statistics by linear model, and proDA/Limpa using log data or VSN data
+```{r statistic, fig.height = 3, fig.width = 5, eval = FALSE}
+design <- model.matrix(~group, data.frame(
+  group = colData(lung_cancer_dilution_benchmark)$tissueType,
+  sample = colnames(X_miss100_raw)
+))
+
+stat_lung.dilution <- lapply(c("75", "50"), function(dilution) {
+  stat_lung.strategy <- lapply(c("impute first", "vsn first"), function(strategy) {
+    lung_list <- get(paste0("lung", dilution))[[strategy]]
+    X_test <- lung_list[["no impute"]]
+    tool_names <- names(lung_list)
+
+    # the majority of tools
+    stat_lung <- lapply(tool_names, function(tool) {
+      X <- lung_list[[tool]]
+      fit <- lmFit(X, design)
+      fit2 <- eBayes(fit)
+      stat_test <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+        rownames_to_column("Feature") %>%
+        as_tibble()
+    })
+    names(stat_lung) <- tool_names
+
+    # proDA
+    if (strategy == "impute first") X_test <- impute_lung.dilution[[paste0(dilution, "%")]][["no impute"]][rownames(X_test), ]
+    fit.proDA <- proDA::proDA(X_test,
+      design = colData(lung_cancer_dilution_benchmark)$tissueType,
+      moderate_location = TRUE,
+      moderate_variance = TRUE
+    )
+    stat_test.proDA <- proDA::test_diff(fit.proDA, `Tumor` - `Normal`, sort_by = "pval") %>%
+      mutate(Feature = name, adj.P.Val = adj_pval, logFC = diff)
+
+    # DPC
+    dpc_model <- limpa::dpcQuant(X_test,
+      rownames(X_test),
+      dpc = limpa::dpcCN(X_test)
+    )
+    fit <- limpa::dpcDE(dpc_model, design, plot = FALSE)
+    fit2 <- eBayes(fit)
+    stat_test.DPC <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+      rownames_to_column("Feature") %>%
+      as_tibble()
+
+
+    stat_lung[["proDA"]] <- stat_test.proDA
+    stat_lung[["DPC"]] <- stat_test.DPC
+    stat_lung
+  })
+  names(stat_lung.strategy) <- c("impute first", "vsn first")
+  stat_lung.strategy
+})
+names(stat_lung.dilution) <- c("75%", "50%")
+```
+
+# Effect size errors in two Strategies
+```{r calculate fold changes}
+# fcList <- lapply(c("75%", "50%"), function(dilution) {
+#   data <- stat_lung.dilution[[dilution]]
+#   impVsnList <- data[["impute first"]]
+#   vsnImpList <- data[["vsn first"]]
+#   refData <- impVsnList$true
+#   prots <- filter(impVsnList$`no impute`, !is.na(logFC))$Feature %>%
+#     intersect(filter(impVsnList$true, adj.P.Val < 0.05)$Feature) %>%
+#     intersect(filter(impVsnList$msImpute, !is.na(logFC))$Feature)
+# 
+#   tool_names <- names(impVsnList)
+#   tool_names <- tool_names[!tool_names %in% c("true")]
+#   lapply(tool_names, function(tool) {
+#     impData <- impVsnList[[tool]]
+#     vsnData <- vsnImpList[[tool]]
+#     rownames(impData) <- rownames(vsnData) <- NULL
+# 
+#     # mask <- is.na(impVsnList[["no impute"]][rownames(impData), ])
+#     tibble(
+#       `True FC` = column_to_rownames(refData, "Feature")[prots, ]$logFC,
+#       `Impute first` = column_to_rownames(impData, "Feature")[prots, ]$logFC,
+#       `VSN first` = column_to_rownames(vsnData, "Feature")[prots, ]$logFC,
+#       protID = prots,
+#       # `Missing rate (%)` = rowSums(mask) / rowSums(!is.na(impVsnList[["true"]][rownames(impData), ])),
+#       Method = tool
+#     ) %>%
+#       pivot_longer(-c(`True FC`, protID, Method),
+#         names_to = "Strategy", values_to = "Estimated FC"
+#       )
+#   }) %>% bind_rows()
+# })
+# names(fcList) <- c(75, 50)
+```
+
+```{r fold change plots, fig.height = 8, fig.width = 9, dpi = 300}
+# diffPlots <- lapply(c("75", "50"), function(dilution) {
+#   data <- stat_lung.dilution[[paste0(dilution, "%")]][["impute first"]]$true
+#   fcTab <- fcList[[dilution]] %>%
+#     mutate(
+#       `FC errors` = `Estimated FC` - `True FC`,
+#       Direction = ifelse(`True FC` * `Estimated FC` > 0, "Same", "Reverse")
+#     )
+# 
+#   method_order <- fcTab %>%
+#     group_by(Method, Strategy) %>%
+#     summarise(value = calcRMSD(`Estimated FC`, `True FC`), .groups = "drop") %>%
+#     group_by(Method) %>%
+#     filter(value == min(value)) %>%
+#     arrange(value) %>%
+#     pull(Method)
+# 
+#   p1 <- fcTab %>%
+#     mutate(Method = factor(Method, method_order)) %>%
+#     ggplot(aes(x = Method, y = `FC errors`)) +
+#     geom_boxplot(aes(fill = Strategy), outliers = FALSE, position = position_dodge(0.8)) +
+#     geom_point(aes(color = Strategy), position = position_dodge(0.8)) +
+#     scale_size(range = c(0.5, 2)) +
+#     geom_hline(yintercept = 0, color = "black", linetype = "dashed") +
+#     theme_bw() +
+#     theme(
+#       panel.grid = element_blank(),
+#       strip.background = element_blank(),
+#       strip.text = element_text(size = 14),
+#       axis.title.x = element_blank(),
+#       axis.title.y = element_text(size = 14, face = "bold"),
+#       axis.text.x = element_text(size = 14, angle = 60, hjust = 1),
+#       axis.text.y = element_text(size = 14),
+#       plot.title = element_text(hjust = 0.5),
+#       legend.position = "none"
+#     ) +
+#     labs(title = paste0(dilution, "% dilution fraction")) +
+#     scale_fill_manual(values = c("Impute first" = "#B2B0D4", "VSN first" = "#5B7E8F")) +
+#     scale_color_manual(values = c("Impute first" = "#B2B0D4", "VSN first" = "#5B7E8F"))
+# 
+#   method_order <- fcTab %>%
+#     group_by(Strategy, Method) %>%
+#     summarise(Count = sum(Direction == "Reverse"), .groups = "drop") %>%
+#     group_by(Strategy, Method) %>%
+#     filter(Count == min(Count)) %>%
+#     ungroup() %>%
+#     arrange(Count) %>%
+#     distinct(Method, .keep_all = TRUE) %>%
+#     pull(Method)
+# 
+#   p2 <- fcTab %>%
+#     group_by(Strategy, Method) %>%
+#     summarise(`Number of reverse directions` = sum(Direction == "Reverse"), .groups = "drop") %>%
+#     mutate(Method = factor(Method, levels = method_order)) %>%
+#     ggplot(aes(x = Method, y = `Number of reverse directions`, fill = Strategy)) +
+#     geom_bar(stat = "identity") +
+#     geom_hline(yintercept = 0, linetype = "dashed", color = "gray") +
+#     theme_bw() +
+#     plot_theme2 +
+#     theme(
+#       panel.grid = element_blank(),
+#       strip.background = element_blank(),
+#       axis.title.x = element_blank(),
+#       axis.text.x = element_text(size = 14, angle = 60, hjust = 1),
+#       legend.position = "top"
+#     ) +
+#     scale_fill_manual(values = c("Impute first" = "#B2B0D4", "VSN first" = "#5B7E8F"))
+# 
+#   prow <- plot_grid(p1, NULL, p2 + theme(legend.position = "none"), nrow = 3, rel_heights = c(1, 0.1, 1))
+#   legend <- get_legend(p2)
+#   prow <- plot_grid(legend, prow, nrow = 2, rel_heights = c(0.1, 1))
+#   prow
+# })
+# 
+# plot_grid(plotlist = diffPlots, ncol = 2)
+```
+
+## Supplementary Figure 3a,b
+```{r true vs estimated t-values, fig.height = 4, fig.width = 5}
+stat_lung.dilution <- readRDS("output/stat_lung.dilution.rds")
+diff1on1_plots <- lapply(c("75", "50"), function(dilution) {
+  data <- stat_lung.dilution[[paste0(dilution, "%")]]
+  impVsnList <- data[["impute first"]]
+  vsnImpList <- data[["vsn first"]]
+  refData <- impVsnList$true
+  prots <- filter(impVsnList$`no impute`, !is.na(logFC))$Feature %>%
+    # intersect(filter(impVsnList$true, adj.P.Val < 0.05 & abs(logFC) > 0.5)$Feature) %>%
+    intersect(filter(impVsnList$msImpute, !is.na(logFC))$Feature)
+
+  tool_names <- names(impVsnList)
+  tool_names <- tool_names[!tool_names %in% c("true", "no impute")]
+  tool_plots <- lapply(tool_names, function(tool) {
+    color <- as.vector(METHOD_COLORS[which(names(METHOD_COLORS) %in% tool)])
+    labels <- c("Impute first" = "Impute first", "VSN first" = "VSN first")
+    if (tool %in% c("DPC", "proDA")) labels <- c("Impute first" = "Log intensity", "VSN first" = "VSN intensity")
+    impData <- impVsnList[[tool]]
+    vsnData <- vsnImpList[[tool]]
+    rownames(impData) <- rownames(vsnData) <- NULL
+
+    tvalTab <- tibble(
+      true = column_to_rownames(refData, "Feature")[prots, ]$t,
+      `Impute first` = column_to_rownames(impData, "Feature")[prots, ]$t,
+      `VSN first` = column_to_rownames(vsnData, "Feature")[prots, ]$t,
+      protID = prots,
+    ) %>%
+      pivot_longer(-c(true, protID), names_to = "Strategy", values_to = "estimated") %>%
+      filter(!is.na(estimated))
+
+    tvalTab %>%
+      group_by(Strategy) %>%
+      # mutate(Strategy = ifelse(abs(true - estimated) < quantile(abs(true - estimated), 0.95),
+      #   NA, Strategy
+      # )) %>%
+      ungroup() %>%
+      filter(!is.na(Strategy)) %>%
+      ggplot(aes(x = true, y = estimated, fill = Strategy, color = Strategy)) +
+      annotate("rect", xmin = -Inf, xmax = 0, ymin = 0, ymax = Inf, fill = "gray95") +
+      annotate("rect", xmin = 0, xmax = Inf, ymin = -Inf, ymax = 0, fill = "gray95") +
+      geom_hline(yintercept = 0, linetype = "dashed", color = "lightgray") +
+      geom_vline(xintercept = 0, linetype = "dashed", color = "lightgray") +
+      geom_abline(intercept = seq(-4, 4, 2), linetype = "dashed", color = "lightgray") +
+      annotate("text", label = "0", angle = 45, x = 0, y = 0, color = "gray", size = 3) +
+      annotate("text", label = "2", angle = 45, x = -1, y = 1, color = "gray", size = 3) +
+      annotate("text", label = "-2", angle = 45, x = 1, y = -1, color = "gray", size = 3) +
+      annotate("text", label = "4", angle = 45, x = -2, y = 2, color = "gray", size = 3) +
+      annotate("text", label = "-4", angle = 45, x = 2, y = -2, color = "gray", size = 3) +
+      geom_point(shape = 21, alpha = 0.75, color = "gray50") +
+      ggpubr::stat_cor(aes(label = after_stat(rr.label)),
+        # color = ifelse(tool == "no impute", "white", "black"),
+        color = "black",
+        geom = "label", size = 3,
+        label.x.npc = 0, label.y.npc = 1
+      ) +
+      # ggpubr::stat_regline_equation(
+      #   aes(label = paste(after_stat(eq.label), after_stat(rr.label), sep = "~~~")),
+      #   color = "black",
+      #   geom = "label",
+      #   size = 2.25,
+      #   label.x.npc = 0,
+      #   label.y.npc = 1
+      # ) +
+      theme_classic() +
+      plot_theme + 
+      theme(
+        panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+        panel.grid = element_blank(),
+        axis.line = element_blank(),
+        plot.title = element_text(hjust = 0.5)
+      ) +
+      scale_fill_manual(values = c(
+        "Impute first" = alpha(color, 0.75),
+        "VSN first" = "white",
+        "none" = "gray50"
+      ),
+      labels = labels) +
+      # scale_color_manual(values = c(
+      #   "Impute first" = color,
+      #   "VSN first" = color,
+      #   "none" = "gray50"
+      # )) +
+      labs(title = paste0(dilution, "% dilution fraction ~ ", tool), x = "True t-values", y = "Estimated t-values") +
+      ylim(-18, 15) +
+      xlim(-18, 15)
+  })
+  names(tool_plots) <- c(tool_names[-which(tool_names %in% c("true", "no impute"))])
+  tool_plots
+})
+names(diff1on1_plots) <- c("75", "50")
+```
+
+```{r plots of dulition 75, fig.height = 16, fig.width = 8, dpi = 300}
+plot_grid(plotlist = diff1on1_plots$`75`, ncol = 2)
+```
+
+```{r plots of dulition 50, fig.height = 16, fig.width = 8, dpi = 300}
+plot_grid(plotlist = diff1on1_plots$`50`, ncol = 2)
+```
+
+**Conclusion**: DPC and proDA are VSN-intensity as input, msBayesImpute and msImpute are impute-first, others are VSN-first.
+```{r select strategy-biased tools}
+# no DPC
+impute_first_tools <- c("msBayesImpute", "msImpute")
+vsn_first_tools <- c("MOFA2", "Mean", "missForest", "QRILC", "PIMMS", "BPCA", "KNN", "MinDet", "DPC", "proDA")
+stat_lung.dilution[["optimal"]][["75%"]] <- c(
+  stat_lung.dilution$`75%`$`impute first`[impute_first_tools],
+  stat_lung.dilution$`75%`$`vsn first`[vsn_first_tools],
+  stat_lung.dilution$`75%`$`impute first`[c("true", "no impute")]
+)
+stat_lung.dilution[["optimal"]][["50%"]] <- c(
+  stat_lung.dilution$`50%`$`impute first`[impute_first_tools],
+  stat_lung.dilution$`50%`$`vsn first`[vsn_first_tools],
+  stat_lung.dilution$`50%`$`impute first`[c("true", "no impute")]
+)
+# saveRDS(stat_lung.dilution, "output/stat_lung.dilution.rds")
+```

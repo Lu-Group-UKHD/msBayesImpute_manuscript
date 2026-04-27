@@ -1,0 +1,184 @@
+---
+title: "Synthetic data for evaluating normalization accuracy"
+author: "Jiaojiao He"
+date: "2025-08-08"
+output: html_document
+---
+This script is focused on normalization accuracy using msBayesImpute, MinDet, KNN and DPC, along with original data and filtered data without >50% missing proteins
+```{r setup, include = FALSE}
+library(reticulate)
+library(msBayesImpute)
+library(tidyverse)
+source("code/helper.R")
+```
+
+Global parameters
+```{r}
+D <- 5000 # feature size
+K <- 10 # latent factor number 
+N <- 50 # sample size
+FEATURE_INTER <- 20 # feature-wise intercept
+```
+
+# Generating 10%, 30%, 50% missing rates with big variance across samples
+```{r create missing values}
+# generate complete data with larger variance of sample-wise intercepts
+geneData.big <- genData(
+  n_features = D, n_samples = N, n_factors = K,
+  alpha_col = FEATURE_INTER, 
+  alpha_row = 5, # increase sample-wise intercepts, 0 by default
+  sd_row = 3, # increase the variability of sample-wise intercepts, 1 by default
+  seed = 100001
+)
+
+# generate approximately 50% missing values and remove completely missing proteins
+simuData_50 <- genProbMiss(geneData.big$data, rho = 25.7, zeta = 2, rho_sd = 2, zeta_sd = 1, model = "perFeature")
+X_miss_50 <- simuData_50$X_miss[rowSums(!is.na(simuData_50$X_miss)) > 0, ]
+X_ground_50 <- geneData.big$data[rownames(X_miss_50), ]
+
+# generate approximately 30% missing values and remove completely missing proteins
+simuData_30 <- genProbMiss(geneData.big$data, rho = 22.7, zeta = 2, rho_sd = 2, zeta_sd = 1, model = "perFeature")
+X_miss_30 <- simuData_30$X_miss[rowSums(!is.na(simuData_30$X_miss)) > 0, ]
+X_ground_30 <- geneData.big$data[rownames(X_miss_30), ]
+
+# generate approximately 10% missing values and remove completely missing proteins
+simuData_10 <- genProbMiss(geneData.big$data, rho = 18.5, zeta = 2, rho_sd = 2, zeta_sd = 1, model = "perFeature")
+X_miss_10 <- simuData_10$X_miss[rowSums(!is.na(simuData_10$X_miss)) > 0, ]
+X_ground_10 <- geneData.big$data[rownames(X_miss_10), ]
+```
+
+# Figure 2f-k
+```{r create plots}
+tool_names <- c("msBayesImpute", "KNN", "MinDet", "DPC")
+
+# impute in 30% missing values of dataset
+impList <- lapply(tool_names, function(tool) {
+  perform_imputation(tool, X_miss_30, colmax = 0.85)
+})
+names(impList) <- tool_names
+
+# all approaches including original data and filtered data
+approach_names <- c(
+  "Missing values\nwithout imputation",
+  "Remove proteins with\n>50% missing values",
+  tool_names
+)
+
+# a list of plots
+plotList <- lapply(approach_names, function(approach) {
+  if (approach %in% tool_names) {
+    data <- impList[[approach]]
+  } else if (approach == "Missing values\nwithout imputation") {
+    data <- X_miss_30
+  } else {
+    data <- X_miss_30[rowSums(!is.na(X_miss_30)) / ncol(X_miss_30) > 0.5, ]
+  }
+
+  tibble(
+    missMedian = apply(data, 2, median, na.rm = TRUE),
+    trueMedian = apply(geneData.big$data, 2, median, na.rm = TRUE)
+  ) %>%
+    ggplot(aes(x = trueMedian, y = missMedian)) +
+    geom_point(size = 2.5, shape = 21, fill = "gray30") +
+    geom_abline(intercept = 0, slope = 1, color = "red", linetype = "dashed") +
+    theme_bw() +
+    plot_theme + 
+    theme(
+      panel.grid = element_blank()
+    ) +
+    labs(
+      title = ifelse(approach %in% tool_names,
+        paste0("\n", approach), approach
+      ),
+      y = "Estimated sample median",
+      x = "True sample median"
+    ) +
+    ylim(15, 35) +
+    xlim(15, 35)
+})
+```
+
+```{r 1on1 plots, fig.height = 6, fig.width = 10, dpi = 300}
+# p7 <- cowplot::get_plot_component(p6, "guide-box", return_all = TRUE)[[1]][[1]]
+# legend_plot <- cowplot::plot_grid(NULL, p7, nrow = 2, rel_heights = c(0.3, 0.7))
+upper_plots <- cowplot::plot_grid(plotList[[1]], NULL, plotList[[2]], NULL, plotList[[3]],
+  labels = c("f", "", "g", "", "h", ""),
+  ncol = 5, rel_widths = c(1, 0.3, 1, 0.3, 1)
+)
+bottom_plots <- cowplot::plot_grid(plotList[[4]], NULL, plotList[[5]], NULL, plotList[[6]],
+  labels = c("i", "", "j", "", "k", ""),
+  ncol = 5, rel_widths = c(1, 0.3, 1, 0.3, 1)
+)
+cowplot::plot_grid(upper_plots, bottom_plots, nrow = 2)
+```
+
+# Imputation by msBayesImpute, KNN and MinDet and calculate sample medians
+```{r estimate medians, eval = FALSE}
+# include three missing rates: 10%, 30%, 50% 
+medianTab <- lapply(seq(10, 50, 20), function(rate) {
+  X_miss <- get(paste0("X_miss_", rate)) %>% as.matrix()
+  X_ground <- get(paste0("X_ground_", rate)) %>% as.matrix()
+  
+  # impute
+  impList <- lapply(tool_names, function(tool) {
+    perform_imputation(tool, X_miss, colmax = 0.95)
+  })
+  names(impList) <- tool_names
+  
+  # calculate medians
+  lapply(approach_names, function(approach) {
+    if (approach %in% tool_names) {
+      data <- impList[[approach]]
+    } else if (approach == "Missing values\nwithout imputation") {
+      data <- X_miss
+    } else {
+      data <- X_miss[rowSums(!is.na(X_miss)) / ncol(X_miss) > 0.5, ]
+    }
+    tibble(
+      calcMedian = apply(data, 2, median, na.rm = TRUE),
+      trueMedian = apply(X_ground, 2, median),
+      Approach = approach,
+      missRate = paste0(rate, "%")
+    )
+  }) %>% bind_rows()
+}) %>% bind_rows()
+
+medianTab$Approach <- factor(medianTab$Approach, levels = approach_names)
+# write.csv(medianTab, "output/median_simu.csv")
+```
+
+# Figure 2e
+```{r combine all normalisation plots, fig.height = 4, fig.width = 6, dpi = 300}
+medianTab <- read_csv("output/median_simu.csv")[-1]
+
+# calculate median errors
+medianErrTab <- medianTab %>%
+  group_by(missRate, Approach) %>%
+  summarise(RMSD = round(calcRMSD(calcMedian, trueMedian), 2), .groups = "drop")
+
+orderMethod <- medianErrTab[medianErrTab$missRate == "50%", ] %>% arrange(desc(RMSD))
+
+# plot
+medianErrTab %>%
+  mutate(Approach = factor(Approach, levels = orderMethod$Approach)) %>%
+  ggplot(aes(x = missRate, y = RMSD, color = Approach)) +
+  geom_point(size = 2) +
+  geom_line(aes(group = Approach), size = 1) +
+  guides(color = guide_legend(byrow = TRUE, keyheight = 2)) +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    # legend.spacing = unit(1, 'cm'),
+    # legend.key.size = unit(1.2, "cm"),
+    # legend.box.margin = margin(-10,-10,-10,-50)
+  ) +
+  # guides() +
+  scale_color_manual(values = c(METHOD_COLORS,
+    "Missing values\nwithout imputation" = "black",
+    "Remove proteins with\n>50% missing values" = "#91D1C2B2"
+  )) +
+  ylim(0, 3) +
+  labs(x = "Missing rate", title = "Median error across \nvarying missing rates")
+```
+
+

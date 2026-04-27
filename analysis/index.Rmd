@@ -12,16 +12,24 @@ editor_options:
 
 ## 1. Synthetic data
 
-- [Assessing data structure recovery and dropout patterns under different sample sizes and missing rates](1.1-syntheticData_parameter_benchmark.html)
+- [Assessing data structure recovery and dropout patterns under different sample sizes](1.1_syntheticData_parameter.html)
 
-- [The effect of imputation on median normalisation](1.2-syntheticData_normalisation.html)
+- [Two strategies and reconstruction under different missing rates](1.2_syntheticData_strategy_benchmark.html)
+
+- [Normalization accuracy](1.3_syntheticData_normalisation.html)
 
 ## 2. Semi-synthetic data (HeLa cell line, Webel et al., 2024)
-- [Performance on simulated missing values](2.1-HeLaCellLine_benchmark.html)
+- [Performance on simulated missing values](2.1_HeLaCellLine_benchmark.html)
 
 ## 3. Lung cancer serial dilution experiment
-- [Reconstruction evaluation](3.1-LungCancer_reconstruction.html)
+- [Reconstruction evaluation](3.1_LungCancer_reconstruction.html)
 
-- [Implement imputation, vsn and statistics](3.2-LungCancer_implement.html)
+- [Two strategies and differential expression](3.2_LungCancer_stat.html)
 
-- [Visualise results of differential expresssion and meaian normalisation](3.3-LungCancer_plot_normalisation_DE.html)
+- [Visualise results of differential expresssion and median normalisation](3.3_LungCancer_median_DE.html)
+
+## 4. Mixed-species data
+- [Benchmarking](4.1_mixedSpecies_exploration.html)
+
+## 5. Single cell proteomics
+- [Benchmarking](5.1_SinlgeCell_cellStage.html)

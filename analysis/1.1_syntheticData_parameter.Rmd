@@ -1,0 +1,313 @@
+---
+title: "Synthetic data under different sample sizes"
+author: "Jiaojiao He"
+date: "2025-08-08"
+output: html_document
+---
+This script is meant for calculating prediction accuracy of artificial dropout models by msBayesImpute under 6-1000 samples
+In addition, we calculated the missing values accuracy as well as computational time
+
+```{r setup, include = FALSE}
+library(msBayesImpute)
+library(tidyverse)
+source("code/helper.R")
+```
+
+```{r global parameters}
+D <- 5000 # feature/protein size
+K <- 10 # latent factor number 
+FEATURE_INTER <- 20 # feature-wise intercept
+SMP_SIZE <- c(6, 12, 16, 20, 100, 200, 500, 1000) # sample size
+```
+
+Generating synthetic datasets under different sample sizes: 6, 12, 16, 20, 100, 200, 500, 1000
+```{r generate data, eval = FALSE}
+data_list <- lapply(SMP_SIZE, function(n_sample) {
+  # generate complete data
+  completeData <- genData(
+    n_features = D, n_samples = n_sample,
+    n_factors = K, alpha_col = FEATURE_INTER, 
+    seed = 20240226
+  )
+
+  # generate approximately 30% missing rate
+  simuData <- genProbMiss(completeData$data,
+    rho = 17.5, zeta = 2,
+    rho_sd = 2, zeta_sd = 1,
+    model = "perFeature"
+  )
+  list("completeData" = completeData, "simuData" = simuData)
+})
+names(data_list) <- SMP_SIZE
+
+# confirm the missing rate of datasets
+map(data_list, ~mean(is.na(.x$simuData$X_miss)) * 100)
+```
+
+```{r msBayesImpute imputation, eval = FALSE}
+# 
+parTab <- lapply(names(data_list), function(n_sample) {
+  simuData <- data_list[[n_sample]]$simuData
+  completeData <- data_list[[n_sample]]$completeData
+
+  X_miss <- simuData$X_miss
+  X_complete <- simuData$X_complete
+  missMat <- is.na(X_miss)
+  
+  # the feature names
+  missVec <- sapply(1:D, function(n) {
+    paste0("feature_", n)
+  }) %in% rownames(X_miss)
+  
+  # missing rate
+  missRate <- rowSums(is.na(X_miss)) / ncol(X_miss)
+  
+  # impute 
+  start_t <- Sys.time()
+  res <- runMsBayesImpute(X_miss)
+  consumed_time <- Sys.time() - start_t
+  pars <- getParams(res$model, X_miss)
+  
+  # metric table
+  tab <- tibble(
+    RMSD = calcRMSD(res$data[missMat], X_complete[missMat]),
+    `Time (mins)` = round(as.numeric(consumed_time, units = "secs") / 60, 1),
+    `sample size` = as.numeric(n_sample),
+    `missing rate` = missRate,
+    abundance = rowMeans(X_complete, na.rm = TRUE),
+    estimated_rho = pars$rho,
+    true_rho = unlist(simuData$rho_vec[2, ][missVec]),
+    estimated_zeta = pars$zeta,
+    true_zeta = unlist(simuData$zeta_vec[2, ][missVec]),
+    `rho error` = estimated_rho - true_rho,
+    `zeta error` = estimated_zeta - true_zeta,
+    `t_tau error` = 1 / pars$tau^0.5 - 1 / completeData$tau[missVec]^0.5
+  )
+}) %>% do.call(rbind, .)
+
+parTab$`sample size` <- factor(parTab$`sample size`, levels = SMP_SIZE)
+# write.csv(parTab, "output/parTab.csv")
+```
+
+# Supplementary Figure 1c
+```{r multiple dropout curves, fig.height = 4, fig.width = 6, dpi = 300}
+parTab <- read_csv("output/parTab.csv") %>% select(-1)
+
+# create a table to plot missing patterns of proteins with 10%, 30%, 50%, 70% and 90% missing values
+curveTab_subset <- parTab[parTab$`missing rate` %in% c(0.1, 0.3, 0.5, 0.7, 0.9), ] %>%
+  select(-abundance) %>%
+  group_by(`sample size`, `missing rate`) %>%
+  slice_sample(n = 1) %>%
+  reframe(
+    x = seq(5, 35, 0.1),
+    estimated_curve = calcProb(estimated_rho, estimated_zeta, x),
+    true_curve = calcProb(true_rho, true_zeta, x)
+  ) %>%
+  pivot_longer(-c(`sample size`, `missing rate`, x), names_to = "type", values_to = "y") %>%
+  mutate(`sample size` = factor(paste0("sample = ", `sample size`),
+    levels = paste0("sample = ", SMP_SIZE)
+  ))
+
+# plot
+curveTab_subset %>%
+  filter(!`sample size` %in% c ("sample = 6", "sample = 12", "sample = 16", 
+                                "sample = 500", "sample = 1000")) %>%
+  ggplot(aes(x = x, y = y, color = type)) +
+  geom_line(linewidth = 1) +
+  facet_grid(`missing rate` ~ `sample size`) +
+  labs(x = "Protein abundance", y = "Missing probability") +
+  theme_bw() +
+  plot_theme +
+  theme(
+    panel.grid = element_blank(),
+    strip.text = element_text(size = 10),
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.text = element_text(size = 10),
+    legend.text = element_text(size = 10),
+    legend.title = element_text(size = 10),
+    legend.position = "bottom",
+  ) +
+  scale_color_discrete(name = "Type", labels = c(
+    "estimated_curve" = "estimated dropout",
+    "true_curve" = "true dropout"
+  ))
+```
+
+# Figure 2a-c
+```{r multiple plots}
+# a table of all protein-wise missing curves 
+curveTab <- parTab %>%
+  group_by(`sample size`) %>%
+  mutate(protID = 1:length(`sample size`)) %>%
+  group_by(`sample size`, `missing rate`, protID) %>%
+  reframe(
+    x = seq(5, 35, 0.5),
+    estimated_curve = calcProb(estimated_rho, estimated_zeta, x),
+    true_curve = calcProb(true_rho, true_zeta, x)
+  ) %>%
+  pivot_longer(-c(`sample size`, `missing rate`, protID, x), names_to = "type", values_to = "y") %>%
+  mutate(
+    `sample size` = factor(paste0("sample = ", `sample size`),
+      levels = paste0("sample = ", SMP_SIZE)
+    ),
+    protID = factor(protID),
+    type = factor(type)
+  )
+
+# average curves of true and estimated missing patterns 
+avg_curve <- parTab %>%
+  group_by(`sample size`) %>%
+  summarise(
+    mean_estimated_rho = mean(estimated_rho),
+    mean_estimated_zeta = mean(estimated_zeta),
+    mean_true_rho = mean(true_rho),
+    mean_true_zeta = mean(true_zeta),
+    .groups = "drop"
+  ) %>%
+  group_by(`sample size`) %>%
+  reframe(
+    x = seq(5, 35, 0.5),
+    estimated_curve = calcProb(mean_estimated_rho, mean_estimated_zeta, x),
+    true_curve = calcProb(mean_true_rho, mean_true_zeta, x)
+  ) %>%
+  pivot_longer(-c(`sample size`, x), names_to = "type", values_to = "y") %>%
+  mutate(
+    `sample size` = factor(paste0("sample = ", `sample size`),
+      levels = paste0("sample = ", SMP_SIZE)
+    ),
+    type = factor(type)
+  )
+
+# Figure 2a
+p1 <- curveTab %>%
+  ggplot(aes(x = x, y = y, group = interaction(protID, type), color = type)) +
+  geom_line(linewidth = 0.4, alpha = 0.002) +
+  geom_line(
+    data = avg_curve %>% mutate(protID = factor(1e5)),
+    aes(x = x, y = y, group = interaction(protID, type), color = type),
+    linewidth = 1
+  ) +
+  facet_wrap(~`sample size`, ncol = 2) +
+  labs(x = "Protein abundance", y = "Missing probability") +
+  theme_bw() +
+  plot_theme +
+  theme(legend.position = "bottom") +
+  ggtitle("Probabilistic dropout curve") +
+  scale_color_discrete(name = "Type", labels = c(
+    "estimated_curve" = "estimated",
+    "true_curve" = "true"
+  ))
+```
+
+```{r densityplot, fig.height = 8, fig.width = 12, dpi = 300}
+# Figure 2b: scatter plot of true and estimated inflection parameter in dropout function
+p2 <- parTab %>%
+  mutate(
+    `sample size` = factor(paste0("sample = ", `sample size`),
+      levels = paste0("sample = ", SMP_SIZE)
+    ),
+    estimated = estimated_rho,
+    true = true_rho
+  ) %>%
+  select(c(`sample size`, estimated, true, `missing rate`)) %>%
+  ggplot(aes(x = estimated, y = true, color = `missing rate`)) +
+  geom_point(alpha = 0.5) +
+  geom_abline(color = "black", alpha = 0.5) +
+  geom_smooth(method = "lm", se = FALSE, color = "gray", linetype = "dashed", fullrange = TRUE) +
+  facet_wrap(~`sample size`, ncol = 4) +
+  ggpubr::stat_cor(aes(label = after_stat(rr.label)),
+    color = "black", geom = "label", size = 4,
+    label.x.npc = 0, label.y.npc = 1
+  ) +
+  labs(
+    title = "The inflection points of dropout curves",
+    x = expression(bold(Estimated ~ rho)),
+    y = expression(bold(True ~ rho))
+  ) +
+  theme_bw() +
+  plot_theme +
+  theme(
+    panel.spacing = unit(0.5, "cm"),
+    legend.position = "right",
+    legend.key.width = unit(0.2, "cm"),
+    legend.key.height = unit(1, "cm")
+  ) +
+  scale_color_continuous(name = "Missing rate", type = "viridis") +
+  ylim(9, 36) +
+  xlim(9, 36)
+
+# Figure 2c: scatter plot of true and estimated scale parameter in dropout function
+p3 <- parTab %>%
+  mutate(
+    `sample size` = factor(paste0("sample = ", `sample size`),
+      levels = paste0("sample = ", SMP_SIZE)
+    ),
+    estimated = estimated_zeta,
+    true = true_zeta
+  ) %>%
+  select(c(`sample size`, estimated, true, , `missing rate`)) %>%
+  ggplot(aes(x = estimated, y = true, color = `missing rate`)) +
+  geom_point(alpha = 0.5) +
+  geom_abline(color = "black", alpha = 0.5) +
+  geom_smooth(method = "lm", se = FALSE, color = "darkgray", linetype = "dashed", fullrange = TRUE) +
+  facet_wrap(~`sample size`, ncol = 4) +
+  ggpubr::stat_cor(aes(label = after_stat(rr.label)),
+    color = "black", geom = "label", size = 4,
+    label.x.npc = 0, label.y.npc = 1
+  ) +
+  theme_bw() +
+  plot_theme +
+  theme(
+    panel.spacing = unit(0.5, "cm"),
+    legend.position = "right",
+    legend.key.width = unit(0.2, "cm"),
+    legend.key.height = unit(1, "cm")
+  ) +
+  scale_color_continuous(name = "Missing rate", type = "viridis") +
+  labs(
+    title = "The slopes of dropout curves",
+    x = expression(bold(Estimated ~ zeta)),
+    y = expression(bold(True ~ zeta))
+  ) +
+  ylim(0, 10.5) +
+  xlim(0, 10.5)
+
+prow <- cowplot::plot_grid(
+  p2 + theme(legend.position = "none"),
+  p3 + theme(legend.position = "none"),
+  align = "vh",
+  labels = c("b", "c"),
+  hjust = -1,
+  nrow = 2
+)
+
+legend <- cowplot::get_plot_component(p3, "guide-box", return_all = TRUE)
+rightplot <- cowplot::plot_grid(prow, legend[[1]][[1]],
+  rel_widths = c(1, .2),
+  ncol = 2
+)
+
+cowplot::plot_grid(p1, NULL, rightplot,
+  nrow = 1, labels = c("a", "", ""),
+  rel_widths = c(1, 0.05, 2)
+)
+```
+
+# Supplementary Figure 1d
+```{r time and rmsd plot across sample sizes, fig.height = 4, fig.width = 6}
+parTab %>%
+  distinct(`sample size`, .keep_all = TRUE) %>% 
+  mutate(`sample size` = factor(`sample size`, levels = `sample size`)) %>%
+  select(`Time (mins)`, `sample size`, RMSD) %>%
+  pivot_longer(-`sample size`, names_to = "metric") %>%
+  ggplot(aes(x = `sample size`, y = value)) +
+  geom_col(fill = "skyblue") + 
+  geom_line(aes(group = 1), color = "red", linewidth = 1) +
+  geom_point(color = "red", size = 2) +
+  facet_wrap(metric~., ncol = 1, scales = "free_y") +
+  theme_classic() +
+  plot_theme2 +
+  labs(x = "Sample size", y = "Value")
+```
+
+

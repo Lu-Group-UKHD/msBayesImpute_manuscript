@@ -1,0 +1,397 @@
+---
+title: "Single cell proteoms with cell stages from HeLe cell line"
+author: "Jiaojiao He"
+date: "2026-01-28"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(msBayesImpute)
+library(glmnet)
+library(limma)
+library(tidyverse)
+library(reticulate)
+source_python("code/PIMMS.py")
+source("code/helper.R")
+```
+
+# Investigate data
+```{r import data}
+scData <- read_tsv("data/SingleCells_study/20210919_DIANN_SingleCellOutput.pg_matrix.tsv")
+protDF <- scData[, 1:5]
+countDF <- scData[, c(1, 6:ncol(scData))]
+
+# process data by formatting and selecting cell stage labels
+smpDF <- colnames(countDF) %>%
+  gsub(".*_G1_.*", "G1", .) %>%
+  gsub(".*_TB_.*", "G1-S", .) %>%
+  gsub(".*_G2_.*", "G2", .) %>%
+  gsub(".*_NB_.*", "G2-M", .) %>%
+  ifelse(grepl("D:\\.*", .), "other", .) %>%
+  data.frame(smpID = c("protID", paste0("sample", 1:(ncol(countDF) - 1))), cellCycle = .)
+smpDF <- smpDF[2:nrow(smpDF), ] %>%
+  filter(cellCycle != "other")
+
+# log transformation
+countDF <- countDF %>%
+  setNames(c("protID", paste0("sample", 1:(ncol(countDF) - 1)))) %>%
+  column_to_rownames("protID") %>%
+  select(smpDF$smpID) %>%
+  log2()
+
+# remove complete missing proteins
+countDF <- countDF[rowSums(!is.na(countDF)) > 0, ]
+dim(countDF)
+
+# calcualte current missing rate
+sum(is.na(countDF)) / ncol(countDF) / nrow(countDF)
+```
+
+## Figure 6a
+```{r missing pattern, fig.height = 3, fig.width = 5, dpi = 300}
+missingness <- rowSums(is.na(countDF)) / ncol(countDF)
+abundance <- rowMeans(countDF, na.rm = TRUE)
+plot_missPat(missingness, abundance) +
+  ggtitle("Single cell proteomes")
+```
+
+## Supplementary Figure 5a,b
+```{r distribution plots, fig.height = 3, fig.width = 12, dpi = 300}
+distTab <- countDF %>%
+  rownames_to_column("protID") %>%
+  pivot_longer(-protID, names_to = "smpID", values_to = "Intensity") %>%
+  left_join(smpDF, by = c("smpID" = "smpID")) %>%
+  arrange(cellCycle) %>%
+  mutate(
+    smpID = factor(smpID, levels = unique(smpID)),
+    `Cell cycle` = cellCycle
+  ) %>%
+  select(-cellCycle)
+
+p1 <- distTab %>%
+  ggplot(aes(x = smpID, y = Intensity, fill = `Cell cycle`)) +
+  geom_boxplot(outliers = FALSE) +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    legend.position = "top",
+    axis.ticks.x = element_blank(),
+    axis.text.x = element_blank()
+  ) +
+  labs(x = "Sample IDs", y = "Protein intensity")
+
+p2 <- distTab %>%
+  group_by(smpID) %>%
+  mutate(`Missing rate` = sum(is.na(Intensity)) / length(Intensity)) %>%
+  ungroup() %>%
+  ggplot(aes(x = `Cell cycle`, y = `Missing rate`, fill = `Cell cycle`)) +
+  geom_boxplot() +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    axis.ticks.x = element_blank(),
+    legend.position = "none",
+  ) +
+  ylim(0, 1)
+
+cowplot::plot_grid(p1, NULL, p2, rel_widths = c(2, 0.2, 1), nrow = 1)
+```
+
+# Differential expression
+```{r impute by msBayesImpute and DPC}
+# msBayesImpute
+mbiRes <- runMsBayesImpute(countDF) # 13 factors significanlyt detected
+impMBI <- mbiRes$data
+
+# DPC (limpa)
+dpcest <- limpa::dpcCN(countDF)
+dpc_model <- limpa::dpcQuant(countDF, rownames(countDF), dpc = dpcest)
+impDPC <- dpc_model$E
+```
+
+## Supplementary Figure 5d-g
+```{r differential test, fig.height = 8, fig.width = 9, dpi = 300}
+# true S and G2M signals from Seurat package
+s.genes_overlap <- intersect(protDF$Genes, Seurat::cc.genes$s.genes)
+G2M.genes_overlap <- intersect(protDF$Genes, Seurat::cc.genes$g2m.genes)
+
+# DE by limma for msBayesImpute
+design <- model.matrix(~cellCycle, smpDF)
+fit <- vsn::justvsn(2^impMBI) %>%
+  lmFit(design)
+fit2 <- eBayes(fit)
+stat_MBI <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+  rownames_to_column("Feature") %>%
+  as_tibble() %>%
+  left_join(protDF, by = c("Feature" = "Protein.Group"))
+sig_mbi <- stat_MBI[stat_MBI$adj.P.Val < 0.05, ]$Genes
+
+# DE by DPC from limpa
+countDF_norm <- vsn::justvsn(2^as.matrix(countDF))
+dpc_model <- limpa::dpcQuant(countDF_norm, rownames(countDF_norm), dpc = limpa::dpcCN(countDF_norm))
+fit <- limpa::dpcDE(dpc_model, design, plot = FALSE)
+fit2 <- eBayes(fit)
+stat_DPC <- topTable(fit2, coef = 2, adjust = "BH", sort.by = "logFC", number = Inf) %>%
+  rownames_to_column("Feature") %>%
+  as_tibble() %>%
+  left_join(protDF, by = c("Feature" = "Protein.Group"))
+sig_dpc <- stat_DPC[stat_DPC$adj.P.Val < 0.05, ]$Genes
+
+# venn plots
+p1 <- ggvenn::ggvenn(list("msBayesImpute" = sig_mbi, "S markers" = s.genes_overlap))
+p2 <- ggvenn::ggvenn(list("msBayesImpute" = sig_mbi, "G2-M markers" = G2M.genes_overlap))
+p3 <- ggvenn::ggvenn(list("DPC" = sig_dpc, "S markers" = s.genes_overlap))
+p4 <- ggvenn::ggvenn(list("DPC" = sig_dpc, "G2-M markers" = G2M.genes_overlap))
+
+cowplot::plot_grid(p1, p2, p3, p4, ncol = 2)
+```
+
+## Figure 6c
+```{r protein rank by p values, fig.height = 3, fig.width = 9, dpi = 300}
+plot_rank <- function(stat_data) {
+  rank_data <- stat_data %>%
+    select(Genes, adj.P.Val) %>%
+    arrange(adj.P.Val) %>%
+    mutate(
+      Rank = 1:length(Genes),
+      `-log10(adjusted p-values)` = -log10(adj.P.Val),
+      Markers = case_when(
+        Genes %in% s.genes_overlap & adj.P.Val < 0.05 ~ "S",
+        Genes %in% G2M.genes_overlap & adj.P.Val < 0.05 ~ "G2-M",
+        TRUE ~ NA
+      )
+    )
+  rank_data %>%
+    ggplot(aes(x = Rank, y = `-log10(adjusted p-values)`, color = Markers)) +
+    geom_point(color = "gray90") +
+    ggrepel::geom_text_repel(
+      data = filter(rank_data, !is.na(Markers)),
+      aes(label = Genes),
+      max.overlaps = 39,
+      size = 2.5
+    ) +
+    geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+    annotate("text", y = -log10(0.05) + 3, x = 2300, label = "5% FDR", size = 3) +
+    theme_classic() +
+    plot_theme +
+    scale_color_manual(values = c("S" = "red", "G2-M" = "blue")) +
+    ylim(0, 65)
+}
+p1 <- plot_rank(stat_MBI)
+p2 <- plot_rank(stat_DPC)
+legend <- cowplot::get_legend(p1)
+cowplot::plot_grid(p1 + theme(legend.position = "none") + ggtitle("msBayesImpute"),
+  p2 + theme(legend.position = "none") + ggtitle("DPC"),
+  legend,
+  nrow = 1,
+  rel_widths = c(1, 1, 0.2)
+)
+```
+
+# Mutivariate linear model predicting cell cycle
+as prediction model is mainly related to reconstruction accuracy, we referred to the strategy test conclusion from synthetic data
+```{r impute and vsn for two strategis, eval = FALSE}
+# impute-first methods
+impList <- list("msBayesImpute_full" = runMsBayesImpute(countDF, n_components = ncol(countDF))$data)
+impList <- c(impList, list("msBayesImpute_auto" = impMBI, "DPC" = impDPC))
+impList <- impute_all(
+  impute_first_tools[-which(impute_first_tools %in% c("DPC", "msBayesImpute"))],
+  X_miss = countDF,
+  nPCs = ncol(countDF),
+  method = "v2-mnar",
+  colmax = 0.85,
+  group = smpDF$cellCycle
+) %>%
+  c(impList, .)
+impList <- c(impList, list("MOFA2_auto" = impute_all(c("MOFA2"), X_miss = countDF)$MOFA2)) # 11 factors significanlyt detected
+impList <- map(impList, ~ vsn::justvsn(2^.x))
+
+# normalize-first methods
+impList <- impute_all(normalize_first_tools,
+  X_miss = vsn::justvsn(2^as.matrix(countDF)),
+  nPCs = ncol(countDF),
+  method = "v2-mnar",
+  group = smpDF$cellCycle
+) %>%
+  c(impList, .)
+
+impList <- c(impList, list("BPCA_10" = impute_all(c("BPCA"),
+  X_miss = vsn::justvsn(2^as.matrix(countDF)),
+  nPCs = 10
+)$BPCA))
+# saveRDS(impList, "output/impute_sc.rds")
+```
+
+```{r prediction model, eval = FALSE}
+# a function to run linear model and calculate mis-classification errors across all methods
+predict_lm <- function(impList) {
+  repetition <- 100
+  resMat <- lapply(names(impList), function(method) {
+    print(method)
+    lapply(seq_len(repetition), function(n) {
+      data <- impList[[method]] %>% t()
+      n_train <- round(nrow(data) * 0.8)
+      train_data <- data[sample(nrow(data), n_train), ] # train data (80%)
+      test_data <- data[!(rownames(data) %in% rownames(train_data)), ] # test data (20%)
+      
+      # labels
+      y <- smpDF %>%
+        column_to_rownames("smpID") %>%
+        mutate(cell_cycle = factor(case_when(
+          cellCycle == "G1" ~ "1",
+          cellCycle == "G2" ~ "2",
+          cellCycle == "G1-S" ~ "3",
+          cellCycle == "G2-M" ~ "4"
+        )))
+      
+      # cross validation with Lasso
+      cv.lasso <- cv.glmnet(
+        x = train_data,
+        y = y[rownames(train_data), ]$cell_cycle,
+        family = "multinomial",
+        alpha = 1,
+        nfolds = 10,
+        type.measure = "class"
+      )
+      
+      data.frame(
+        "train_error" = min(cv.lasso$cvm),
+        "test_error" = sum(stats::predict(cv.lasso,
+          newx = test_data,
+          s = "lambda.min", type = "class"
+        ) !=
+          y[rownames(test_data), ]$cell_cycle) / dim(test_data)[1],
+        "repetition" = n
+      )
+    }) %>%
+      bind_rows() %>%
+      mutate(Method = method)
+  }) %>% bind_rows()
+  return(resMat)
+}
+
+set.seed(130620)
+pred_sc <- predict_lm(impList)
+# write.csv(pred_sc, "output/pred_sc.csv")
+```
+
+## Supplementary Figure 5c
+```{r compare number of pcs, fig.height = 4, fig.width = 6, dpi = 300}
+pred_sc <- read_csv("output/pred_sc.csv")[, -1]
+
+# only compare factorization-based models: msBayesImpute, BPCA and MOFA with full and automatic/10 factors
+pred_data <- pred_sc %>%
+  filter(Method %in% c(
+    "msBayesImpute_full", "msBayesImpute_auto",
+    "MOFA2_full", "MOFA2_auto",
+    "BPCA_full", "BPCA_10"
+  )) %>%
+  mutate(`Test error (%)` = test_error * 100) %>%
+  select(Method, `Test error (%)`)
+
+sumTab <- pred_data %>%
+  group_by(Method) %>%
+  summarise(
+    mean = round(mean(`Test error (%)`), 1),
+    sd = round(sd(`Test error (%)`), 1),
+    .groups = "drop"
+  )
+
+pred_data %>%
+  ggplot(aes(x = Method, y = `Test error (%)`, fill = Method)) +
+  geom_violin() +
+  geom_label(
+    data = sumTab, aes(label = mean, y = -2),
+    position = position_dodge(width = 0.85),
+    label.padding = unit(0.15, "lines"),
+    vjust = -0.5,
+    alpha = 0.1,
+    size = 3,
+    stat = "unique",
+    parse = TRUE
+  ) +
+  geom_vline(xintercept = c(2.5, 4.5), linetype = "dashed") +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 60, hjust = 1),
+    legend.position = "none"
+  ) +
+  scale_fill_manual(values = c(
+    "msBayesImpute_full" = "gray50",
+    "msBayesImpute_auto" = "gray90",
+    "MOFA2_full" = "gray50",
+    "MOFA2_auto" = "gray90",
+    "BPCA_full" = "gray50",
+    "BPCA_10" = "gray90"
+  ))
+```
+
+## Figure 6b
+```{r prediction error plots, fig.height = 5, figh.width = 6, dpi = 300}
+# We only selected automatic factors from msBayesImpute and MOFA and chose 10 for BPCA
+plotTab <- pred_sc %>%
+  filter(!(Method %in% c("msBayesImpute_full", "MOFA2_full", "BPCA_full"))) %>%
+  mutate(Method = case_when(
+    Method == "msBayesImpute_auto" ~ "msBayesImpute",
+    Method == "MOFA2_auto" ~ "MOFA2",
+    Method == "BPCA_10" ~ "BPCA",
+    TRUE ~ Method
+  )) %>%
+  pivot_longer(-c(repetition, Method), names_to = "type", values_to = "Mis-classification") %>%
+  mutate(
+    `Mis-classification (%)` = `Mis-classification` * 100,
+    type = factor(ifelse(type == "train_error", "train", "test"), levels = c("train", "test"))
+  )
+
+sumTab <- plotTab %>%
+  group_by(type, Method) %>%
+  summarise(
+    mean = sprintf("%.1f", mean(`Mis-classification (%)`)),
+    .groups = "drop"
+  )
+
+ordered_by_test <- sumTab[sumTab$type == "test", ] %>%
+  arrange(mean) %>%
+  mutate(Method = factor(Method, levels = Method)) %>%
+  pull(Method)
+
+plotTab %>%
+  mutate(Method = factor(Method, levels = ordered_by_test)) %>%
+  ggplot(aes(x = Method, y = `Mis-classification (%)`)) +
+  geom_violin(aes(fill = type), position = position_dodge(width = 0.85), width = 1.4, alpha = 0.8) +
+  # geom_boxplot(position = position_dodge(width = 0.85), alpha = 0.2,
+  #              width = 0.1, outliers = FALSE) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_label(
+    data = sumTab, aes(label = mean, y = -3.5, fill = type),
+    position = position_dodge(width = 0.85),
+    label.padding = unit(0.15, "lines"),
+    vjust = -0.5,
+    alpha = 0.1,
+    size = 3.6,
+    stat = "unique"
+  ) +
+  theme_classic() +
+  plot_theme2 +
+  theme(
+    axis.title.x = element_blank(),
+    axis.text.x = element_text(size = 14, angle = 60, hjust = 1),
+    legend.position = "top"
+  ) +
+  scale_fill_manual(
+    name = "Data",
+    values = c("#FD8CC199", "#1A999399")
+  ) +
+  ylim(-3.5, 25)
+```
+
+calculate the mean and standard deviation 
+```{r evaluation}
+plotTab %>% 
+  group_by(Method, type) %>%
+  summarise(mean = round(mean(`Mis-classification`), 3), sd = round(sd(`Mis-classification`), 3)) %>%
+  arrange(sd)
+```
+
