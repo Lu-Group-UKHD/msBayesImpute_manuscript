@@ -29,3 +29,5 @@ This repository provides:
 - **Python package**: [Lu-Group-UKHD/msBayesImpute_Py](https://github.com/Lu-Group-UKHD/msBayesImpute_Py)  
 
 Both versions provide implementations of the msBayesImpute method. The R package also integrates with `reticulate` to call the Python backend and includes vignettes and a Shiny interface.  
+
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20493062.svg)](https://doi.org/10.5281/zenodo.20493062)
